@@ -1,1286 +1,1936 @@
-const VERSION="XX!-PP-V15.1";
-const APP_ID="1456950637248905392";
-const PUBLIC_KEY="4fa37685ee01cc00bc6fa83d6052b3de70471413adc5d97e072adcf836744338";
-const SHEET_ID="1Fpp_sJbGjuKxUAcWhZOM1YqHJJrUHTWE56lO4dthhak";
-const RAW_SHEET="custom_metadata_raw";
-const CUSTOM_SHEET="custom";
-const BASE_URL="https://axxia163292.axxia163292.workers.dev/";
+const VERSION = "XX!-PP-V15.2";
+const APP_ID = "1456950637248905392";
+const PUBLIC_KEY = "4fa37685ee01cc00bc6fa83d6052b3de70471413adc5d97e072adcf836744338";
+const SHEET_ID = "1Fpp_sJbGjuKxUAcWhZOM1YqHJJrUHTWE56lO4dthhak";
+const RAW_SHEET = "custom_metadata_raw";
+const CUSTOM_SHEET = "custom";
+const BASE_URL = "https://axxia163292.axxia163292.workers.dev/";
 
-const DIFFICULTIES=["APPEND","MASTER","EXPERT","HARD","NORMAL","EASY","GIMMICK"];
+const DIFFICULTIES = ["APPEND", "MASTER", "EXPERT", "HARD", "NORMAL", "EASY", "GIMMICK"];
 
-const PREFIXES={
-APPEND:"ap",
-MASTER:"ms",
-EXPERT:"ex",
-HARD:"hr",
-NORMAL:"nm",
-EASY:"ez",
-GIMMICK:"gm"
+const PREFIXES = {
+  APPEND: "ap",
+  MASTER: "ms",
+  EXPERT: "ex",
+  HARD: "hr",
+  NORMAL: "nm",
+  EASY: "ez",
+  GIMMICK: "gm"
 };
 
-const COLORS={
-APPEND:0xF4B6D2,
-MASTER:0xC5B4F3,
-EXPERT:0xF2A6A6,
-HARD:0xF3C28E,
-NORMAL:0xA9D9B5,
-EASY:0xA9CFF0,
-GIMMICK:0x808080
+const COLORS = {
+  APPEND: 0xF4B6D2,
+  MASTER: 0xC5B4F3,
+  EXPERT: 0xF2A6A6,
+  HARD: 0xF3C28E,
+  NORMAL: 0xA9D9B5,
+  EASY: 0xA9CFF0,
+  GIMMICK: 0x808080
 };
 
-const SONG_INFO_COLOR=0xF4B6D2;
-const UNKNOWN_DIFFICULTY_COLOR=0x808080;
-const FENCE="\x60\x60\x60";
+const SONG_INFO_COLOR = 0xF4B6D2;
+const UNKNOWN_DIFFICULTY_COLOR = 0x808080;
+const FENCE = "\x60\x60\x60";
 
 // Worker variables:
 // ADMIN_KEY
 // BOT_TOKEN
 // RENDER_URL
 // RENDER_SECRET
-
-const DIFF_CHOICES=DIFFICULTIES.map(x=>({name:x,value:x}));
-
-const COMMANDS=[
-    {
-        name:"performance_points",
-            description:"Calculate performance points",
-                options:[
-                    {type:3,name:"song",description:"Song title",autocomplete:true},
-                        {type:4,name:"great",description:"Great judgments",min_value:0},
-                            {type:4,name:"good",description:"Good judgments",min_value:0},
-                                {type:4,name:"bad",description:"Bad judgments",min_value:0},
-                                    {type:4,name:"miss",description:"Miss judgments",min_value:0},
-                                        {type:4,name:"combo",description:"Maximum combo",min_value:0},
-                                            {type:3,name:"difficulty",description:"Chart difficulty",choices:DIFF_CHOICES},
-                                                {type:10,name:"constant",description:"Chart constant",min_value:1,max_value:50},
-                                                    {type:4,name:"nc",description:"Chart total note count",min_value:1},
-                                                        {type:10,name:"speed",description:"Playback speed",min_value:0.5,max_value:2}
-                                                            ]
-                                                                },
-                                                                    {
-                                                                        name:"song_info",
-                                                                            description:"Get song information",
-                                                                                options:[
-                                                                                    {type:3,name:"song",description:"Song title",required:true,autocomplete:true}
-                                                                                        ]
-                                                                                            },
-                                                                                                {
-                                                                                                    name:"chart_info",
-                                                                                                        description:"Get chart information",
-                                                                                                            options:[
-                                                                                                                {type:3,name:"song",description:"Song title",required:true,autocomplete:true},
-                                                                                                                    {type:3,name:"difficulty",description:"Chart difficulty",required:false,choices:DIFF_CHOICES}
-                                                                                                                        ]
-                                                                                                                            },
-                                                                                                                                {
-                                                                                                                                name:"chart_preview",
-                                                                                                                                description:"Render a chart as an image",
-                                                                                                                                options:[
-                                                                                                                                {type:3,name:"song",description:"Song title or url",required:true,autocomplete:true},
-                                                                                                                                {type:3,name:"difficulty",description:"Chart difficulty",required:false,autocomplete:true}
-                                                                                                                                ]
-                                                                                                                                }
-                                                                                                                                ].map(c=>({...c,integration_types:[0],contexts:[0,1]}));
-
-                                                                                                                                    addEventListener("fetch",event=>{
-                                                                                                                                        event.respondWith(
-                                                                                                                                            handleRequest(event.request,event).catch(error=>
-                                                                                                                                                new Response(String(error&&error.stack||error),{status:500})
-                                                                                                                                                    )
-                                                                                                                                                        );
-                                                                                                                                                            });
-                                                                                                                                                                
-                                                                                                                                                                    // Keep the free rendering service awake.
-                                                                                                                                                                    addEventListener("scheduled",event=>{
-                                                                                                                                                                    if(globalThis.RENDER_URL){
-                                                                                                                                                                    event.waitUntil(
-                                                                                                                                                                    fetch(globalThis.RENDER_URL.replace(/\/render\/?$/,"/")).catch(()=>{})
-                                                                                                                                                                    );
-                                                                                                                                                                    }
-                                                                                                                                                                    });
-
-                                                                                                                                                                    async function handleRequest(request,event){
-                                                                                                                                                                    try{
-                                                                                                                                                                    const url=new URL(request.url);
-
-                                                                                                                                                                    if(url.pathname==="/register"){
-                                                                                                                                                                    return await registerCommands(request);
-                                                                                                                                                                    }
-
-                                                                                                                                                                    if(url.pathname.startsWith("/download/")){
-                                                                                                                                                                    return await downloadChart(url.pathname.split("/").pop());
-                                                                                                                                                                    }
-
-                                                                                                                                                                    if(request.method==="GET"&&url.pathname==="/"){
-                                                                                                                                                                    return json({ok:true,version:VERSION});
-                                                                                                                                                                    }
-
-                                                                                                                                                                    if(request.method!=="POST"){
-                                                                                                                                                                    return new Response("Method not allowed",{status:405});
-                                                                                                                                                                    }
-
-                                                                                                                                                                    if(!await verifyDiscordRequest(request)){
-                                                                                                                                                                    return new Response("Invalid request signature",{status:401});
-                                                                                                                                                                    }
-
-                                                                                                                                                                    const interaction=await request.json();
-
-                                                                                                                                                                    if(interaction.type===1){
-                                                                                                                                                                    return json({type:1});
-                                                                                                                                                                    }
-
-                                                                                                                                                                    if(interaction.type===4){
-                                                                                                                                                                    return await handleAutocomplete(interaction);
-                                                                                                                                                                    }
-
-                                                                                                                                                                    if(interaction.type===2){
-                                                                                                                                                                    return await handleCommand(interaction,event);
-                                                                                                                                                                    }
-
-                                                                                                                                                                    return json({
-                                                                                                                                                                    type:4,
-                                                                                                                                                                    data:{content:"Unsupported interaction.",flags:64}
-                                                                                                                                                                    });
-
-                                                                                                                                                                    }catch(error){
-                                                                                                                                                                    return json({
-                                                                                                                                                                    type:4,
-                                                                                                                                                                    data:{
-                                                                                                                                                                    content:"An error occurred: "+String(error?.message||error),
-                                                                                                                                                                    flags:64
-                                                                                                                                                                    }
-                                                                                                                                                                    });
-                                                                                                                                                                    }
-                                                                                                                                                                    }
-
-                                                                                                                                                                    async function verifyDiscordRequest(request){
-                                                                                                                                                                    const signature=request.headers.get("x-signature-ed25519");
-                                                                                                                                                                    const timestamp=request.headers.get("x-signature-timestamp");
-
-                                                                                                                                                                    if(!signature||!timestamp){
-                                                                                                                                                                    return false;
-                                                                                                                                                                    }
-
-                                                                                                                                                                    const body=await request.clone().text();
-
-                                                                                                                                                                    try{
-                                                                                                                                                                    const key=await crypto.subtle.importKey(
-                                                                                                                                                                    "raw",
-                                                                                                                                                                    hexToBytes(PUBLIC_KEY),
-                                                                                                                                                                    {name:"Ed25519"},
-                                                                                                                                                                    false,
-                                                                                                                                                                    ["verify"]
-                                                                                                                                                                    );
-
-                                                                                                                                                                    return await crypto.subtle.verify(
-                                                                                                                                                                    {name:"Ed25519"},
-                                                                                                                                                                    key,
-                                                                                                                                                                    hexToBytes(signature),
-                                                                                                                                                                    new TextEncoder().encode(timestamp+body)
-                                                                                                                                                                    );
-
-                                                                                                                                                                    }catch{
-                                                                                                                                                                    return false;
-                                                                                                                                                                    }
-                                                                                                                                                                    }
-
-                                                                                                                                                                    function hexToBytes(hex){
-                                                                                                                                                                    const out=new Uint8Array(hex.length/2);
-
-                                                                                                                                                                    for(let i=0;i<out.length;i++){
-                                                                                                                                                                    out[i]=parseInt(hex.slice(i*2,i*2+2),16);
-                                                                                                                                                                    }
-
-                                                                                                                                                                    return out;
-                                                                                                                                                                    }
-
-                                                                                                                                                                    async function registerCommands(request){
-                                                                                                                                                                    if(request.method!=="POST"){
-                                                                                                                                                                    return new Response("Method not allowed",{status:405});
-                                                                                                                                                                    }
-
-                                                                                                                                                                    const auth=request.headers.get("authorization")||"";
-
-                                                                                                                                                                    if(!globalThis.ADMIN_KEY||auth!=="Bearer "+globalThis.ADMIN_KEY){
-                                                                                                                                                                    return new Response("Unauthorized",{status:401});
-                                                                                                                                                                    }
-
-                                                                                                                                                                    const response=await fetch(
-                                                                                                                                                                    `https://discord.com/api/v10/applications/${APP_ID}/commands`,
-                                                                                                                                                                    {
-                                                                                                                                                                    method:"PUT",
-                                                                                                                                                                    headers:{
-                                                                                                                                                                    "Authorization":"Bot "+globalThis.BOT_TOKEN,
-                                                                                                                                                                    "Content-Type":"application/json"
-                                                                                                                                                                    },
-                                                                                                                                                                    body: JSON.stringify(COMMANDS.map(command => ({
-                                                                                                                                                                            ...command,
-                                                                                                                                                                                        integration_types: [0],
-                                                                                                                                                                                                        contexts: [0, 1, 2]
-                                                                                                                                                                                                                        })))
-                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                        );
-
-                                                                                                                                                                                                                        const result=await response.text();
-
-                                                                                                                                                                                                                        return new Response(result,{
-                                                                                                                                                                                                                        status:response.status,
-                                                                                                                                                                                                                        headers:{"Content-Type":"application/json"}
-                                                                                                                                                                                                                        });
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        async function handleAutocomplete(interaction){
-                                                                                                                                                                                                                        const command=interaction.data.name;
-
-                                                                                                                                                                                                                        if(!["performance_points","song_info","chart_info","chart_preview"].includes(command)){
-                                                                                                                                                                                                                        return json({type:8,data:{choices:[]}});
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const opts=interaction.data.options||[];
-                                                                                                                                                                                                                        const focused=opts.find(x=>x.focused);
-
-                                                                                                                                                                                                                        if(!focused){
-                                                                                                                                                                                                                        return json({type:8,data:{choices:[]}});
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const query=String(focused.value||"").toLowerCase();
-
-                                                                                                                                                                                                                        const songs=await getSongs();
-
-                                                                                                                                                                                                                        // Chart preview difficulty autocomplete.
-                                                                                                                                                                                                                        if(command==="chart_preview"&&focused.name==="difficulty"){
-                                                                                                                                                                                                                        const songValue=clean((opts.find(x=>x.name==="song")||{}).value);
-                                                                                                                                                                                                                        const levelId=extractLevelId(songValue);
-
-                                                                                                                                                                                                                        let available=[];
-
-                                                                                                                                                                                                                        // UntitledCharts levels have unknown difficulty.
-                                                                                                                                                                                                                        // Therefore, no difficulty choices are returned.
-                                                                                                                                                                                                                        if(!levelId){
-                                                                                                                                                                                                                        const song=findSong(songs,songValue);
-
-                                                                                                                                                                                                                        if(song){
-                                                                                                                                                                                                                        available=getAvailableCharts(song)
-                                                                                                                                                                                                                        .sort((a,b)=>DIFFICULTIES.indexOf(a.difficulty)-DIFFICULTIES.indexOf(b.difficulty))
-                                                                                                                                                                                                                        .map(chart=>({
-                                                                                                                                                                                                                        difficulty:chart.difficulty,
-                                                                                                                                                                                                                        label:`${chart.difficulty} • Lvl.${clean(chart.level)}`
-                                                                                                                                                                                                                        }));
-                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const choices=available
-                                                                                                                                                                                                                        .filter(chart=>chart.difficulty.toLowerCase().includes(query))
-                                                                                                                                                                                                                        .slice(0,25)
-                                                                                                                                                                                                                        .map(chart=>({
-                                                                                                                                                                                                                        name:chart.label,
-                                                                                                                                                                                                                        value:chart.difficulty
-                                                                                                                                                                                                                        }));
-
-                                                                                                                                                                                                                        return json({type:8,data:{choices}});
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        // Song autocomplete.
-                                                                                                                                                                                                                        const matches=songs.filter(song=>
-                                                                                                                                                                                                                        validValue(song.displayTitle)&&
-                                                                                                                                                                                                                        getAvailableCharts(song).length>0&&
-                                                                                                                                                                                                                        (
-                                                                                                                                                                                                                        (song.displayTitle||"").toLowerCase().includes(query)||
-                                                                                                                                                                                                                        String(song.id)===query
-                                                                                                                                                                                                                        )
-                                                                                                                                                                                                                        ).slice(0,25);
-
-                                                                                                                                                                                                                        return json({
-                                                                                                                                                                                                                        type:8,
-                                                                                                                                                                                                                        data:{
-                                                                                                                                                                                                                        choices:matches.map(song=>({
-                                                                                                                                                                                                                        name:String(song.displayTitle||song.id).slice(0,100),
-                                                                                                                                                                                                                        value:String(song.displayTitle||song.id).slice(0,100)
-                                                                                                                                                                                                                        }))
-                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                        });
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        async function handleCommand(interaction,event){
-                                                                                                                                                                                                                        const name=interaction.data.name;
-
-                                                                                                                                                                                                                        const options=Object.fromEntries(
-                                                                                                                                                                                                                        (interaction.data.options||[]).map(x=>[x.name,x.value])
-                                                                                                                                                                                                                        );
-
-                                                                                                                                                                                                                        if(name==="chart_preview"){
-                                                                                                                                                                                                                        event.waitUntil(runChartPreview(interaction,options));
-                                                                                                                                                                                                                        return json({type:5});
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        let result;
-
-                                                                                                                                                                                                                        if(name==="performance_points"){
-                                                                                                                                                                                                                        result=await handlePerformancePoints(options);
-                                                                                                                                                                                                                        }else if(name==="song_info"){
-                                                                                                                                                                                                                        result=await handleSongInfo(options);
-                                                                                                                                                                                                                        }else if(name==="chart_info"){
-                                                                                                                                                                                                                        result=await handleChartInfo(options);
-                                                                                                                                                                                                                        }else{
-                                                                                                                                                                                                                        result={content:"Unknown command.",flags:64};
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        return json({type:4,data:result});
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        // ---------- GOOGLE SHEETS ----------
-
-                                                                                                                                                                                                                        async function getCSV(sheet){
-                                                                                                                                                                                                                        const url=`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheet)}`;
-
-                                                                                                                                                                                                                        const response=await fetch(url,{
-                                                                                                                                                                                                                        cf:{cacheTtl:60,cacheEverything:true}
-                                                                                                                                                                                                                        });
-
-                                                                                                                                                                                                                        if(!response.ok){
-                                                                                                                                                                                                                        throw new Error("Google Sheets request failed: "+sheet);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        return parseCSV(await response.text());
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function parseCSV(text){
-                                                                                                                                                                                                                        const rows=[];
-                                                                                                                                                                                                                        let row=[];
-                                                                                                                                                                                                                        let cell="";
-                                                                                                                                                                                                                        let quoted=false;
-
-                                                                                                                                                                                                                        for(let i=0;i<text.length;i++){
-                                                                                                                                                                                                                        const c=text[i];
-
-                                                                                                                                                                                                                        if(quoted){
-                                                                                                                                                                                                                        if(c==='"'&&text[i+1]==='"'){
-                                                                                                                                                                                                                        cell+='"';
-                                                                                                                                                                                                                        i++;
-                                                                                                                                                                                                                        }else if(c==='"'){
-                                                                                                                                                                                                                        quoted=false;
-                                                                                                                                                                                                                        }else{
-                                                                                                                                                                                                                        cell+=c;
-                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                        }else if(c==='"'){
-                                                                                                                                                                                                                        quoted=true;
-                                                                                                                                                                                                                        }else if(c===","){
-                                                                                                                                                                                                                        row.push(cell);
-                                                                                                                                                                                                                        cell="";
-                                                                                                                                                                                                                        }else if(c==="\n"){
-                                                                                                                                                                                                                        row.push(cell);
-                                                                                                                                                                                                                        rows.push(row);
-                                                                                                                                                                                                                        row=[];
-                                                                                                                                                                                                                        cell="";
-                                                                                                                                                                                                                        }else if(c!=="\r"){
-                                                                                                                                                                                                                        cell+=c;
-                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(cell.length||row.length){
-                                                                                                                                                                                                                        row.push(cell);
-                                                                                                                                                                                                                        rows.push(row);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(!rows.length){
-                                                                                                                                                                                                                        return [];
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const headers=rows.shift().map(x=>x.trim());
-
-                                                                                                                                                                                                                        return rows
-                                                                                                                                                                                                                        .filter(r=>r.some(x=>x!==""))
-                                                                                                                                                                                                                        .map(r=>Object.fromEntries(
-                                                                                                                                                                                                                        headers.map((h,i)=>[h,(r[i]??"").trim()])
-                                                                                                                                                                                                                        ));
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        async function getSongs(){
-                                                                                                                                                                                                                        return getCSV(RAW_SHEET);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        async function getCustomRows(){
-                                                                                                                                                                                                                        return getCSV(CUSTOM_SHEET);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        // ---------- GENERAL HELPERS ----------
-
-                                                                                                                                                                                                                        function clean(value){
-                                                                                                                                                                                                                        return String(value??"").replace(/\r/g,"").trim();
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function validValue(value){
-                                                                                                                                                                                                                        const v=clean(value);
-                                                                                                                                                                                                                        return v!==""&&v!=="-"&&v.toLowerCase()!=="n/a";
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function numberValue(value,fallback=0){
-                                                                                                                                                                                                                        const n=Number(String(value??"").replace(/,/g,"").trim());
-                                                                                                                                                                                                                        return Number.isFinite(n)?n:fallback;
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function displayNumber(value){
-                                                                                                                                                                                                                        return String(numberValue(value,0));
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function discordTimestamp(value){
-                                                                                                                                                                                                                        if(!validValue(value)){
-                                                                                                                                                                                                                        return "-";
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        let n=Number(value);
-
-                                                                                                                                                                                                                        if(!Number.isFinite(n)){
-                                                                                                                                                                                                                        n=Date.parse(value)/1000;
-                                                                                                                                                                                                                        }else if(n>100000000000){
-                                                                                                                                                                                                                        n=Math.floor(n/1000);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        return Number.isFinite(n)?`<t:${Math.floor(n)}:D>`:"-";
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function formatLength(value){
-                                                                                                                                                                                                                        if(!validValue(value)){
-                                                                                                                                                                                                                        return "-";
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(/^\d+:\d{2}$/.test(value)){
-                                                                                                                                                                                                                        return value;
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const seconds=Number(value);
-
-                                                                                                                                                                                                                        if(!Number.isFinite(seconds)){
-                                                                                                                                                                                                                        return value;
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        return `${Math.floor(seconds/60)}:${String(Math.floor(seconds%60)).padStart(2,"0")}`;
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function getSongId(song){
-                                                                                                                                                                                                                        return clean(song.id);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function findSong(songs,value){
-                                                                                                                                                                                                                        const q=clean(value).toLowerCase();
-
-                                                                                                                                                                                                                        return songs.find(s=>clean(s.id)===q)||
-                                                                                                                                                                                                                        songs.find(s=>clean(s.displayTitle).toLowerCase()===q)||
-                                                                                                                                                                                                                        songs.find(s=>clean(s.displayTitle).toLowerCase().includes(q));
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function getAvailableCharts(song){
-return DIFFICULTIES
-.filter(d=>numberValue(song[PREFIXES[d]+"TotalNoteCount"])>0)
-.map(d=>{
-const p=PREFIXES[d];
-return {
-difficulty:d,
-prefix:p,
-level:song[p+"PlayLevel"],
-constant:song[p+"Constant"],
-nc:numberValue(song[p+"TotalNoteCount"]),
-lvlId:song[p+"LvlId"],
-link:song[p+"LevelLink"]
-};
+// ROOM_RELAY_SECRET
+// ROOM_CHANNEL_IDS (optional)
+// CHART_ALLOWED_HOSTS (optional)
+
+const DIFF_CHOICES = DIFFICULTIES.map(x => ({
+  name: x,
+  value: x
+}));
+
+const COMMANDS = [
+  {
+    name: "performance_points",
+    description: "Calculate performance points",
+    options: [
+      {type:3,name:"song",description:"Song title",autocomplete:true},
+      {type:4,name:"great",description:"Great judgments",min_value:0},
+      {type:4,name:"good",description:"Good judgments",min_value:0},
+      {type:4,name:"bad",description:"Bad judgments",min_value:0},
+      {type:4,name:"miss",description:"Miss judgments",min_value:0},
+      {type:4,name:"combo",description:"Maximum combo",min_value:0},
+      {type:3,name:"difficulty",description:"Chart difficulty",choices:DIFF_CHOICES},
+      {type:10,name:"constant",description:"Chart constant",min_value:1,max_value:50},
+      {type:4,name:"nc",description:"Chart total note count",min_value:1},
+      {type:10,name:"speed",description:"Playback speed",min_value:0.5,max_value:2}
+    ]
+  },
+  {
+    name: "song_info",
+    description: "Get song information",
+    options: [
+      {type:3,name:"song",description:"Song title",required:true,autocomplete:true}
+    ]
+  },
+  {
+    name: "chart_info",
+    description: "Get chart information",
+    options: [
+      {type:3,name:"song",description:"Song title",required:true,autocomplete:true},
+      {type:3,name:"difficulty",description:"Chart difficulty",required:false,choices:DIFF_CHOICES}
+    ]
+  },
+  {
+    name: "chart_preview",
+    description: "Render a chart as an image",
+    options: [
+      {
+        type:3,
+        name:"song",
+        description:"Song title, level URL, chart data URL or UnCh ID",
+        required:true,
+        autocomplete:true
+      },
+      {
+        type:3,
+        name:"difficulty",
+        description:"Chart difficulty",
+        required:false,
+        autocomplete:true
+      }
+    ]
+  },
+  {
+    name: "rm",
+    description: "Set, update, fill or reset this co-op room",
+    contexts: [0],
+    options: [
+      {
+        type:3,
+        name:"room_code",
+        description:"Five digit room code (e.g. 01234); omit to update slots",
+        max_length:5
+      },
+      {
+        type:3,
+        name:"server",
+        description:"Server (EN by default for a new code)",
+        choices:[
+          {name:"EN",value:"EN"},
+          {name:"JP",value:"JP"}
+        ]
+      },
+      {
+        type:3,
+        name:"slots",
+        description:"Available slots, or F for full",
+        choices:["1","2","3","4","F"].map(x=>({
+          name:x,
+          value:x
+        }))
+      },
+      {
+        type:5,
+        name:"reset",
+        description:"Reset the channel name to coop"
+      }
+    ]
+  }
+].map(c=>({
+  ...c,
+  integration_types:[0],
+  contexts:c.contexts||[0,1]
+}));
+
+// ---------- WORKER EVENTS ----------
+
+addEventListener("fetch",event=>{
+  event.respondWith(
+    handleRequest(event.request,event).catch(error=>{
+      console.error("Request failed",error);
+      return new Response("Internal error",{status:500});
+    })
+  );
 });
+
+addEventListener("scheduled",event=>{
+  if(globalThis.RENDER_URL){
+    event.waitUntil(
+      fetch(
+        globalThis.RENDER_URL.replace(/\/render\/?$/,"/")
+      ).catch(()=>{})
+    );
+  }
+});
+
+// ---------- REQUEST HANDLING ----------
+
+async function handleRequest(request,event){
+  try{
+    const url=new URL(request.url);
+
+    if(url.pathname==="/register"){
+      return await registerCommands(request);
+    }
+
+    if(url.pathname==="/room-message"){
+      return await handleRoomRelay(request);
+    }
+
+    if(url.pathname.startsWith("/download/")){
+      return await downloadChart(
+        decodeURIComponent(url.pathname.split("/").pop())
+      );
+    }
+
+    if(request.method==="GET"&&url.pathname==="/"){
+      return json({ok:true,version:VERSION});
+    }
+
+    if(request.method!=="POST"){
+      return new Response("Method not allowed",{status:405});
+    }
+
+    if(!await verifyDiscordRequest(request)){
+      return new Response("Invalid request signature",{status:401});
+    }
+
+    const interaction=await request.json();
+
+    if(interaction.type===1){
+      return json({type:1});
+    }
+
+    if(interaction.type===4){
+      return await handleAutocomplete(interaction);
+    }
+
+    if(interaction.type===2){
+      return await handleCommand(interaction,event);
+    }
+
+    return json({
+      type:4,
+      data:{
+        content:"Unsupported interaction.",
+        flags:64
+      }
+    });
+
+  }catch(error){
+    console.error("Interaction failed",error);
+
+    return json({
+      type:4,
+      data:{
+        content:"An error occurred: "+String(error?.message||error),
+        flags:64
+      }
+    });
+  }
 }
 
-                                                                                                                                                                                                                        function getDefaultChart(song){
-                                                                                                                                                                                                                        const available=getAvailableCharts(song);
+async function verifyDiscordRequest(request){
+  const signature=request.headers.get("x-signature-ed25519");
+  const timestamp=request.headers.get("x-signature-timestamp");
 
-                                                                                                                                                                                                                        return available.find(c=>c.difficulty==="MASTER")||available[0]||null;
-                                                                                                                                                                                                                        }
+  if(!signature||!timestamp){
+    return false;
+  }
 
-                                                                                                                                                                                                                        function getChart(song,difficulty){
-                                                                                                                                                                                                                        return getAvailableCharts(song).find(c=>c.difficulty===difficulty);
-                                                                                                                                                                                                                        }
+  const body=await request.clone().text();
 
-                                                                                                                                                                                                                        function getChartTitle(song,chart){
-                                                                                                                                                                                                                        return `${clean(song.displayTitle)} • ${chart.difficulty} Lvl.${clean(chart.level)}`;
-                                                                                                                                                                                                                        }
+  try{
+    const key=await crypto.subtle.importKey(
+      "raw",
+      hexToBytes(PUBLIC_KEY),
+      {name:"Ed25519"},
+      false,
+      ["verify"]
+    );
 
-                                                                                                                                                                                                                        function getChartMetadata(song,chart){
-                                                                                                                                                                                                                        const p=chart.prefix;
+    return await crypto.subtle.verify(
+      {name:"Ed25519"},
+      key,
+      hexToBytes(signature),
+      new TextEncoder().encode(timestamp+body)
+    );
 
-                                                                                                                                                                                                                        return {
-                                                                                                                                                                                                                        constant:song[p+"Constant"],
-                                                                                                                                                                                                                        judgment:song[p+"Judgment_en"]||song[p+"Judgement_en"],
-                                                                                                                                                                                                                        elements:song[p+"Elements_en"],
-                                                                                                                                                                                                                        history:song[p+"History_en"],
-                                                                                                                                                                                                                        noteCount:song[p+"TotalNoteCount"],
-                                                                                                                                                                                                                        likes:song[p+"Likes"],
-                                                                                                                                                                                                                        comments:song[p+"Comments"],
-                                                                                                                                                                                                                        privacy:song[p+"Privacy"],
-                                                                                                                                                                                                                        staffPick:song[p+"StaffPick"],
-                                                                                                                                                                                                                        description:song[p+"Description"],
-                                                                                                                                                                                                                        publishedAt:song[p+"PublishedAt"],
-                                                                                                                                                                                                                        levelLink:song[p+"LevelLink"],
-                                                                                                                                                                                                                        chartData:song[p+"ChartData"],
-                                                                                                                                                                                                                        lvlId:song[p+"LvlId"]
-                                                                                                                                                                                                                        };
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        // ---------- CHARTERS ----------
-
-                                                                                                                                                                                                                        function getCharterValue(value){
-                                                                                                                                                                                                                        if(!validValue(value)){
-                                                                                                                                                                                                                        return "";
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(typeof value==="string"||typeof value==="number"){
-                                                                                                                                                                                                                        return clean(value);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(Array.isArray(value)){
-                                                                                                                                                                                                                        return value.map(getCharterValue).filter(Boolean).join(", ");
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(typeof value==="object"){
-                                                                                                                                                                                                                        return clean(
-                                                                                                                                                                                                                        value.name||
-                                                                                                                                                                                                                        value.title||
-                                                                                                                                                                                                                        value.displayName||
-                                                                                                                                                                                                                        value.username||
-                                                                                                                                                                                                                        value.handle||
-                                                                                                                                                                                                                        ""
-                                                                                                                                                                                                                        );
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        return "";
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function getCharter(song,rows){
-                                                                                                                                                                                                                        if(validValue(song.charters)){
-                                                                                                                                                                                                                        return getCharterValue(song.charters);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const charters=[...new Set(
-                                                                                                                                                                                                                        (rows||[])
-                                                                                                                                                                                                                        .map(row=>getCharterValue(row.charter))
-                                                                                                                                                                                                                        .filter(validValue)
-                                                                                                                                                                                                                        )];
-
-                                                                                                                                                                                                                        return charters.join(", ");
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function getChartCustomRows(song,chart,customRows){
-                                                                                                                                                                                                                        const chartId=clean(chart?.lvlId);
-
-                                                                                                                                                                                                                        if(!validValue(chartId)){
-                                                                                                                                                                                                                        return getSongCustomRows(song,customRows);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        return customRows.filter(row=>clean(row.lvlId)===chartId);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function getSongCustomRows(song,customRows){
-                                                                                                                                                                                                                        const ids=getAvailableCharts(song)
-                                                                                                                                                                                                                        .map(chart=>clean(chart.lvlId))
-                                                                                                                                                                                                                        .filter(Boolean);
-
-                                                                                                                                                                                                                        return customRows.filter(row=>ids.includes(clean(row.lvlId)));
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function getServerAvailabilityText(rows){
-                                                                                                                                                                                                                        const servers=[
-                                                                                                                                                                                                                        ["unchUrl","UntitledCharts"],
-                                                                                                                                                                                                                        ["lvlData","NextSekai"],
-                                                                                                                                                                                                                        ["chcyUrl","ChartCyanvas"],
-                                                                                                                                                                                                                        ["ptlyUrl","PotatoLeaves"]
-                                                                                                                                                                                                                        ];
-
-                                                                                                                                                                                                                        return servers
-                                                                                                                                                                                                                        .filter(([key])=>rows.some(row=>validValue(row[key])))
-                                                                                                                                                                                                                        .map(([,name])=>name)
-                                                                                                                                                                                                                        .join(", ");
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function getVocalist(rows){
-                                                                                                                                                                                                                        const values=[...new Set(
-                                                                                                                                                                                                                        rows.map(row=>clean(row.artist)).filter(validValue)
-                                                                                                                                                                                                                        )];
-
-                                                                                                                                                                                                                        return values.join(", ");
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        // ---------- CHART INFORMATION ----------
-
-                                                                                                                                                                                                                        function getPrivacyText(metadata){
-                                                                                                                                                                                                                        const privacy=validValue(metadata.privacy)?clean(metadata.privacy):"Public";
-
-                                                                                                                                                                                                                        const pick=
-                                                                                                                                                                                                                        String(metadata.staffPick).toLowerCase()==="true"||
-                                                                                                                                                                                                                        metadata.staffPick==="1";
-
-                                                                                                                                                                                                                        return `${privacy}${pick?" `STAFF PICK`":""}`;
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        function quoteLink(label,url){
-return validValue(url)?`[${label}](${url})`:"";
+  }catch{
+    return false;
+  }
 }
 
-                                                                                                                                                                                                                        function json(data,status=200){
-                                                                                                                                                                                                                        return new Response(JSON.stringify(data),{
-                                                                                                                                                                                                                        status,
-                                                                                                                                                                                                                        headers:{"Content-Type":"application/json"}
-                                                                                                                                                                                                                        });
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        async function handleSongInfo(options){
-                                                                                                                                                                                                                        const songs=await getSongs();
-                                                                                                                                                                                                                        const song=findSong(songs,options.song);
-
-                                                                                                                                                                                                                        if(!song){
-                                                                                                                                                                                                                        return {content:"Song not found.",flags:64};
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const customRows=await getCustomRows();
-                                                                                                                                                                                                                        const rows=getSongCustomRows(song,customRows);
-
-                                                                                                                                                                                                                        const lines=[];
-                                                                                                                                                                                                                        const charter=getCharter(song,rows);
-
-                                                                                                                                                                                                                        if(validValue(charter)){
-                                                                                                                                                                                                                        lines.push(`**Charter** • ${charter}`);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const servers=getServerAvailabilityText(rows);
-
-                                                                                                                                                                                                                        if(servers){
-                                                                                                                                                                                                                        lines.push(`**Server Availability** • ${servers}`);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        lines.push(`**ID** • \`${getSongId(song)}\``);
-lines.push(`**BPM** • \`${validValue(song.bpm)?clean(song.bpm):"-"}\``);
-lines.push(`**Length** • \`${formatLength(song.gameLength)}\``);
-
-                                                                                                                                                                                                                        for(const [label,key] of [
-                                                                                                                                                                                                                        ["Composer","displayComposer"],
-                                                                                                                                                                                                                        ["Arranger","displayArranger"],
-                                                                                                                                                                                                                        ["Lyricist","displayLyricist"]
-                                                                                                                                                                                                                        ]){
-                                                                                                                                                                                                                        if(validValue(song[key])){
-                                                                                                                                                                                                                        lines.push(`**${label}** • ${clean(song[key])}`);
-                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                        }
+function hexToBytes(hex){
+  const out=new Uint8Array(hex.length/2);
+
+  for(let i=0;i<out.length;i++){
+    out[i]=parseInt(hex.slice(i*2,i*2+2),16);
+  }
+
+  return out;
+}
+
+// ---------- REGISTER COMMANDS ----------
+
+async function registerCommands(request){
+  if(request.method!=="POST"){
+    return new Response("Method not allowed",{status:405});
+  }
+
+  if(
+    !globalThis.ADMIN_KEY||
+    request.headers.get("authorization")!=="Bearer "+globalThis.ADMIN_KEY
+  ){
+    return new Response("Unauthorized",{status:401});
+  }
+
+  const response=await fetch(
+    `https://discord.com/api/v10/applications/${APP_ID}/commands`,
+    {
+      method:"PUT",
+      headers:{
+        "Authorization":"Bot "+globalThis.BOT_TOKEN,
+        "Content-Type":"application/json"
+      },
+      body:JSON.stringify(
+        COMMANDS.map(c=>({
+          ...c,
+          contexts:c.name==="rm"?[0]:[0,1,2]
+        }))
+      )
+    }
+  );
+
+  return new Response(await response.text(),{
+    status:response.status,
+    headers:{"Content-Type":"application/json"}
+  });
+}
+
+// ---------- AUTOCOMPLETE ----------
+
+async function handleAutocomplete(interaction){
+  const command=interaction.data.name;
+
+  if(
+    !["performance_points","song_info","chart_info","chart_preview"]
+      .includes(command)
+  ){
+    return json({type:8,data:{choices:[]}});
+  }
+
+  const opts=interaction.data.options||[];
+  const focused=opts.find(x=>x.focused);
+
+  if(!focused){
+    return json({type:8,data:{choices:[]}});
+  }
+
+  const query=String(focused.value||"").toLowerCase();
+  const songValue=clean(
+    (opts.find(x=>x.name==="song")||{}).value
+  );
+
+  if(command==="chart_preview"){
+    if(focused.name==="song"&&isChartReference(query)){
+      const raw=clean(focused.value);
+
+      return json({
+        type:8,
+        data:{
+          choices:raw.length<=100
+            ?[{name:raw,value:raw}]
+            :[]
+        }
+      });
+    }
+
+    if(
+      focused.name==="difficulty"&&
+      isChartReference(songValue)
+    ){
+      return json({type:8,data:{choices:[]}});
+    }
+  }
+
+  let songs;
+
+  try{
+    songs=await getSongs(1800);
+  }catch{
+    return json({type:8,data:{choices:[]}});
+  }
+
+  if(command==="chart_preview"&&focused.name==="difficulty"){
+    const song=findSong(songs,songValue);
+
+    const available=song
+      ?getAvailableCharts(song).sort(
+        (a,b)=>DIFFICULTIES.indexOf(a.difficulty)-
+        DIFFICULTIES.indexOf(b.difficulty)
+      )
+      :[];
+
+    return json({
+      type:8,
+      data:{
+        choices:available
+          .filter(c=>c.difficulty.toLowerCase().includes(query))
+          .slice(0,25)
+          .map(c=>({
+            name:`${c.difficulty} • Lvl.${clean(c.level)}`,
+            value:c.difficulty
+          }))
+      }
+    });
+  }
+
+  const matches=songs.filter(song=>
+    validValue(song.displayTitle)&&
+    getAvailableCharts(song).length>0&&
+    (
+      (song.displayTitle||"").toLowerCase().includes(query)||
+      String(song.id)===query
+    )
+  ).slice(0,25);
+
+  return json({
+    type:8,
+    data:{
+      choices:matches.map(song=>({
+        name:String(song.displayTitle||song.id).slice(0,100),
+        value:String(song.displayTitle||song.id).slice(0,100)
+      }))
+    }
+  });
+}
+
+// ---------- COMMAND HANDLING ----------
+
+async function handleCommand(interaction,event){
+  const name=interaction.data.name;
+
+  const options=Object.fromEntries(
+    (interaction.data.options||[]).map(x=>[x.name,x.value])
+  );
+
+  if(name==="chart_preview"){
+    event.waitUntil(runChartPreview(interaction,options));
+    return json({type:5});
+  }
+
+  if(name==="rm"){
+    event.waitUntil(runRoomSlash(interaction,options));
+    return json({type:5,data:{flags:64}});
+  }
+
+  let result;
+
+  if(name==="performance_points"){
+    result=await handlePerformancePoints(options);
+  }else if(name==="song_info"){
+    result=await handleSongInfo(options);
+  }else if(name==="chart_info"){
+    result=await handleChartInfo(options);
+  }else{
+    result={content:"Unknown command.",flags:64};
+  }
+
+  return json({type:4,data:result});
+}
+
+// ---------- GOOGLE SHEETS ----------
+
+async function getCSV(sheet,timeout=10000){
+  const url=`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheet)}`;
+
+  const response=await fetch(url,{
+    cf:{
+      cacheTtl:60,
+      cacheEverything:true
+    },
+    signal:AbortSignal.timeout(timeout)
+  });
+
+  if(!response.ok){
+    throw new Error("Google Sheets request failed: "+sheet);
+  }
+
+  return parseCSV(await response.text());
+}
+
+function parseCSV(text){
+  const rows=[];
+  let row=[];
+  let cell="";
+  let quoted=false;
+
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+
+    if(quoted){
+      if(c==='"'&&text[i+1]==='"'){
+        cell+='"';
+        i++;
+      }else if(c==='"'){
+        quoted=false;
+      }else{
+        cell+=c;
+      }
+    }else if(c==='"'){
+      quoted=true;
+    }else if(c===","){
+      row.push(cell);
+      cell="";
+    }else if(c==="\n"){
+      row.push(cell);
+      rows.push(row);
+      row=[];
+      cell="";
+    }else if(c!=="\r"){
+      cell+=c;
+    }
+  }
+
+  if(cell.length||row.length){
+    row.push(cell);
+    rows.push(row);
+  }
+
+  if(!rows.length){
+    return [];
+  }
+
+  const headers=rows.shift().map(x=>x.trim());
+
+  return rows
+    .filter(r=>r.some(x=>x!==""))
+    .map(r=>Object.fromEntries(
+      headers.map((h,i)=>[h,(r[i]??"").trim()])
+    ));
+}
+
+async function getSongs(timeout){
+  return getCSV(RAW_SHEET,timeout);
+}
+
+async function getCustomRows(){
+  return getCSV(CUSTOM_SHEET);
+}
+
+// ---------- GENERAL HELPERS ----------
+
+function clean(value){
+  return String(value??"").replace(/\r/g,"").trim();
+}
+
+function validValue(value){
+  const v=clean(value);
+  return v!==""&&v!=="-"&&v.toLowerCase()!=="n/a";
+}
+
+function numberValue(value,fallback=0){
+  const n=Number(String(value??"").replace(/,/g,"").trim());
+  return Number.isFinite(n)?n:fallback;
+}
+
+function displayNumber(value){
+  return String(numberValue(value,0));
+}
+
+function discordTimestamp(value){
+  if(!validValue(value)){
+    return "-";
+  }
+
+  let n=Number(value);
+
+  if(!Number.isFinite(n)){
+    n=Date.parse(value)/1000;
+  }else if(n>100000000000){
+    n=Math.floor(n/1000);
+  }
+
+  return Number.isFinite(n)?`<t:${Math.floor(n)}:D>`:"-";
+}
+
+function formatLength(value){
+  if(!validValue(value)){
+    return "-";
+  }
+
+  if(/^\d+:\d{2}$/.test(value)){
+    return value;
+  }
+
+  const seconds=Number(value);
+
+  if(!Number.isFinite(seconds)){
+    return value;
+  }
+
+  return `${Math.floor(seconds/60)}:${String(
+    Math.floor(seconds%60)
+  ).padStart(2,"0")}`;
+}
+
+function getSongId(song){
+  return clean(song.id);
+}
+
+function findSong(songs,value){
+  const q=clean(value).toLowerCase();
+
+  return songs.find(s=>clean(s.id)===q)||
+    songs.find(s=>clean(s.displayTitle).toLowerCase()===q)||
+    songs.find(s=>clean(s.displayTitle).toLowerCase().includes(q));
+}
+
+function getAvailableCharts(song){
+  return DIFFICULTIES
+    .filter(d=>numberValue(song[PREFIXES[d]+"TotalNoteCount"])>0)
+    .map(d=>{
+      const p=PREFIXES[d];
+
+      return {
+        difficulty:d,
+        prefix:p,
+        level:song[p+"PlayLevel"],
+        constant:song[p+"Constant"],
+        nc:numberValue(song[p+"TotalNoteCount"]),
+        lvlId:song[p+"LvlId"],
+        link:song[p+"LevelLink"]
+      };
+    });
+}
+
+function getDefaultChart(song){
+  const available=getAvailableCharts(song);
+
+  return available.find(c=>c.difficulty==="MASTER")||
+    available[0]||
+    null;
+}
+
+function getChart(song,difficulty){
+  return getAvailableCharts(song).find(
+    c=>c.difficulty===difficulty
+  );
+}
+
+function getChartTitle(song,chart){
+  return `${clean(song.displayTitle)} • ${chart.difficulty} Lvl.${clean(chart.level)}`;
+}
+
+function getChartMetadata(song,chart){
+  const p=chart.prefix;
+
+  return {
+    constant:song[p+"Constant"],
+    judgment:song[p+"Judgment_en"]||song[p+"Judgement_en"],
+    elements:song[p+"Elements_en"],
+    history:song[p+"History_en"],
+    noteCount:song[p+"TotalNoteCount"],
+    likes:song[p+"Likes"],
+    comments:song[p+"Comments"],
+    privacy:song[p+"Privacy"],
+    staffPick:song[p+"StaffPick"],
+    description:song[p+"Description"],
+    publishedAt:song[p+"PublishedAt"],
+    levelLink:song[p+"LevelLink"],
+    chartData:song[p+"ChartData"],
+    lvlId:song[p+"LvlId"]
+  };
+}
+
+// ---------- CHARTERS ----------
+
+function getCharterValue(value){
+  if(!validValue(value)){
+    return "";
+  }
+
+  if(typeof value==="string"||typeof value==="number"){
+    return clean(value);
+  }
+
+  if(Array.isArray(value)){
+    return value.map(getCharterValue).filter(Boolean).join(", ");
+  }
+
+  if(typeof value==="object"){
+    return clean(
+      value.name||
+      value.title||
+      value.displayName||
+      value.username||
+      value.handle||
+      ""
+    );
+  }
+
+  return "";
+}
+
+function getCharter(song,rows){
+  if(validValue(song.charters)){
+    return getCharterValue(song.charters);
+  }
+
+  return [...new Set(
+    (rows||[])
+      .map(row=>getCharterValue(row.charter))
+      .filter(validValue)
+  )].join(", ");
+}
+
+function getChartCustomRows(song,chart,customRows){
+  const chartId=clean(chart?.lvlId);
+
+  if(!validValue(chartId)){
+    return getSongCustomRows(song,customRows);
+  }
+
+  return customRows.filter(row=>clean(row.lvlId)===chartId);
+}
+
+function getSongCustomRows(song,customRows){
+  const ids=getAvailableCharts(song)
+    .map(chart=>clean(chart.lvlId))
+    .filter(Boolean);
+
+  return customRows.filter(
+    row=>ids.includes(clean(row.lvlId))
+  );
+}
+
+function getServerAvailabilityText(rows){
+  const servers=[
+    ["unchUrl","UntitledCharts"],
+    ["lvlData","NextSekai"],
+    ["chcyUrl","ChartCyanvas"],
+    ["ptlyUrl","PotatoLeaves"]
+  ];
+
+  return servers
+    .filter(([key])=>rows.some(row=>validValue(row[key])))
+    .map(([,name])=>name)
+    .join(", ");
+}
+
+function getVocalist(rows){
+  return [...new Set(
+    rows.map(row=>clean(row.artist)).filter(validValue)
+  )].join(", ");
+}
+
+function getPrivacyText(metadata){
+  const privacy=validValue(metadata.privacy)
+    ?clean(metadata.privacy)
+    :"Public";
+
+  const pick=
+    String(metadata.staffPick).toLowerCase()==="true"||
+    metadata.staffPick==="1";
+
+  return `${privacy}${pick?" `STAFF PICK`":""}`;
+}
+
+function quoteLink(label,url){
+  return validValue(url)?`[${label}](${url})`:"";
+}
+
+function json(data,status=200){
+  return new Response(JSON.stringify(data),{
+    status,
+    headers:{"Content-Type":"application/json"}
+  });
+}
+
+// ---------- SONG INFORMATION ----------
+
+async function handleSongInfo(options){
+  const songs=await getSongs();
+  const song=findSong(songs,options.song);
+
+  if(!song){
+    return {content:"Song not found.",flags:64};
+  }
+
+  const customRows=await getCustomRows();
+  const rows=getSongCustomRows(song,customRows);
+  const lines=[];
+
+  const charter=getCharter(song,rows);
+
+  if(validValue(charter)){
+    lines.push(`**Charter** • ${charter}`);
+  }
+
+  const servers=getServerAvailabilityText(rows);
+
+  if(servers){
+    lines.push(`**Server Availability** • ${servers}`);
+  }
+
+  lines.push(`**ID** • \`${getSongId(song)}\``);
+  lines.push(`**BPM** • \`${validValue(song.bpm)?clean(song.bpm):"-"}\``);
+  lines.push(`**Length** • \`${formatLength(song.gameLength)}\``);
+
+  for(const [label,key] of [
+    ["Composer","displayComposer"],
+    ["Arranger","displayArranger"],
+    ["Lyricist","displayLyricist"]
+  ]){
+    if(validValue(song[key])){
+      lines.push(`**${label}** • ${clean(song[key])}`);
+    }
+  }
+
+  if(validValue(song.releasedAt)){
+    lines.push(`**Released** • ${discordTimestamp(song.releasedAt)}`);
+  }
+
+  if(validValue(song.mv)){
+    lines.push(`**Original Song** • [MV](${clean(song.mv)})`);
+  }
+
+  const charts=getAvailableCharts(song);
+
+  if(charts.length){
+    lines.push("");
+
+    for(const chart of charts){
+      const label=`${chart.difficulty} • Lvl.${clean(chart.level)}`;
+
+      const link=validValue(chart.link)
+        ?`[**${label}**](${clean(chart.link)})`
+        :`**${label}**`;
+
+      lines.push(`${link} (${chart.nc} notes)`);
+    }
+  }
+
+  const jacket=await getJacketUrl(song,customRows);
+
+  const embed={
+    title:clean(song.displayTitle),
+    description:lines.join("\n").slice(0,4096),
+    color:SONG_INFO_COLOR
+  };
+
+  if(jacket){
+    embed.thumbnail={url:jacket};
+  }
+
+  return {embeds:[embed]};
+}
+
+// ---------- CHART INFORMATION ----------
+
+async function handleChartInfo(options){
+  const songs=await getSongs();
+  const song=findSong(songs,options.song);
+
+  if(!song){
+    return {content:"Song not found.",flags:64};
+  }
+
+  const requestedDifficulty=clean(
+    options.difficulty||""
+  ).toUpperCase();
+
+  const chart=requestedDifficulty
+    ?getChart(song,requestedDifficulty)
+    :getDefaultChart(song);
+
+  if(!chart){
+    return {
+      content:requestedDifficulty
+        ?`No ${requestedDifficulty} chart found for this song.`
+        :"No charts available for this song.",
+      flags:64
+    };
+  }
+
+  const difficulty=chart.difficulty;
+  const customRows=await getCustomRows();
+  const rows=getSongCustomRows(song,customRows);
+  const metadata=getChartMetadata(song,chart);
+  const lines=[];
+
+  const charter=getCharter(song,rows);
+
+  if(validValue(charter)){
+    lines.push(`**Charter** • ${charter}`);
+  }
+
+  const servers=getServerAvailabilityText(rows);
+
+  if(servers){
+    lines.push(`**Server Availability** • ${servers}`);
+  }
+
+  lines.push(`**ID** • \`${getSongId(song)}\``);
+  lines.push(`**BPM** • \`${validValue(song.bpm)?clean(song.bpm):"-"}\``);
+  lines.push(`**Length** • \`${formatLength(song.gameLength)}\``);
+  lines.push(`**Difficulty** • ${chart.difficulty} • Lvl.${clean(chart.level)}`);
+
+  const high=["HARD","EXPERT","MASTER","APPEND"]
+    .includes(difficulty);
+
+  if(high&&validValue(metadata.constant)){
+    lines.push(`**Constant** • \`${clean(metadata.constant)}\``);
+  }
+
+  if(high&&validValue(metadata.judgment)){
+    lines.push(`**Judgment** • ${clean(metadata.judgment)}`);
+  }
+
+  if(high&&validValue(metadata.elements)){
+    lines.push(`**Elements** • ${clean(metadata.elements)}`);
+  }
+
+  if(high&&validValue(metadata.history)){
+    lines.push(`**History** • ${clean(metadata.history)}`);
+  }
+
+  lines.push(`**Note Count** • \`${displayNumber(metadata.noteCount)}\``);
+  lines.push("");
+  lines.push(`**Likes** • \`${displayNumber(metadata.likes)}\``);
+  lines.push(`**Comments** • \`${displayNumber(metadata.comments)}\``);
+  lines.push(`**Privacy** • ${getPrivacyText(metadata)}`);
+
+  if(validValue(metadata.description)){
+    lines.push("**Description:**");
+    lines.push(FENCE);
+    lines.push(clean(metadata.description).slice(0,900));
+    lines.push(FENCE);
+  }
+
+  const listen=quoteLink("LISTEN",song.audioLink);
+  const play=quoteLink("PLAY",metadata.levelLink);
+
+  const download=quoteLink(
+    "DOWNLOAD",
+    new URL(
+      "download/"+encodeURIComponent(metadata.lvlId),
+      BASE_URL
+    ).href
+  );
+
+  const links=[play,listen,download].filter(Boolean).join("  |  ");
+
+  if(links){
+    lines.push("",links);
+  }
+
+  const embed={
+    title:getChartTitle(song,chart),
+    description:lines.join("\n").slice(0,4096),
+    color:COLORS[difficulty]||COLORS.MASTER
+  };
+
+  const jacket=await getJacketUrl(song,customRows);
+
+  if(jacket){
+    embed.thumbnail={url:jacket};
+  }
+
+  return {embeds:[embed]};
+}
+
+async function getJacketUrl(song,customRows){
+  const row=customRows.find(r=>clean(r.id)===clean(song.id));
+
+  if(row){
+    const url=row.jacketUrl||row.jacket||"";
+
+    if(validValue(url)){
+      return clean(url);
+    }
+  }
+
+  return validValue(song.jacket)?clean(song.jacket):null;
+}
+
+// ---------- DOWNLOAD ----------
+
+async function downloadChart(lvlId){
+  if(!validValue(lvlId)){
+    return new Response("Missing chart ID",{status:400});
+  }
+
+  const songs=await getSongs();
+
+  let chartData=null;
+  let songTitle="chart";
+  let difficulty="chart";
+
+  for(const song of songs){
+    const chart=getAvailableCharts(song)
+      .find(c=>clean(c.lvlId)===clean(lvlId));
+
+    if(chart){
+      const metadata=getChartMetadata(song,chart);
+
+      chartData=metadata.chartData;
+      songTitle=clean(song.displayTitle)||"chart";
+      difficulty=chart.difficulty.toLowerCase();
+
+      break;
+    }
+  }
+
+  if(!validValue(chartData)){
+    return new Response("Chart data not found",{status:404});
+  }
+
+  const filename=`${safeFilename(songTitle)}-${difficulty}.txt`;
+
+  const headers={
+    "Content-Disposition":`attachment; filename="${filename}"`,
+    "Cache-Control":"no-store"
+  };
+
+  if(/^https?:\/\//i.test(clean(chartData))){
+    const response=await fetch(clean(chartData));
+
+    if(!response.ok){
+      return new Response("Unable to retrieve chart data",{status:502});
+    }
+
+    return new Response(response.body,{
+      status:200,
+      headers:{
+        ...headers,
+        "Content-Type":response.headers.get("Content-Type")||
+          "application/octet-stream"
+      }
+    });
+  }
+
+  return new Response(clean(chartData),{
+    status:200,
+    headers:{
+      ...headers,
+      "Content-Type":"text/plain;charset=utf-8"
+    }
+  });
+}
+
+function safeFilename(value){
+  return clean(value)
+    .replace(/[^a-z0-9_-]+/gi,"_")
+    .slice(0,80)||"chart";
+}
+
+// ---------- SONOLUS URL RESOLUTION ----------
+
+const DEFAULT_CHART_HOSTS=[
+  "untitledcharts.com",
+  "coconut.sonolus.com",
+  "sonolus.sekai.best",
+  "sonolus.sbuga.com",
+  "cc.milkbun.org",
+  "ptlv.sevenc7c.com"
+];
+
+function extractLevelId(value){
+  const match=clean(value).match(/UnCh-[0-9a-f]+/i);
+
+  return match
+    ?"UnCh-"+match[0].slice(5).toLowerCase()
+    :null;
+}
+
+function isChartReference(value){
+  return /^(https?:\/\/|sonolus:\/\/)/i.test(clean(value))||
+    /^UnCh-[0-9a-f]+$/i.test(clean(value))||
+    /^[0-9a-f]{32}$/i.test(clean(value));
+}
+
+function trustedChartUrl(input){
+  const url=new URL(input);
+
+  const extras=clean(globalThis.CHART_ALLOWED_HOSTS)
+    .toLowerCase()
+    .split(/[,\s]+/)
+    .filter(Boolean);
+
+  const host=url.hostname.toLowerCase();
+
+  if(
+    url.protocol!=="https:"||
+    url.username||
+    url.password||
+    (url.port&&url.port!=="443")||
+    ![...DEFAULT_CHART_HOSTS,...extras].includes(host)
+  ){
+    throw new Error(
+      "Untrusted chart host: "+host+
+      ". Ask an admin to configure CHART_ALLOWED_HOSTS."
+    );
+  }
+
+  return url;
+}
+
+function normalizeChartInput(input){
+  let value=clean(input).replace(/^<(.+)>$/,"$1");
+
+  if(/^UnCh-[0-9a-f]+$/i.test(value)){
+    value="https://untitledcharts.com/levels/"+extractLevelId(value);
+  }else if(/^[0-9a-f]{32}$/i.test(value)){
+    value="https://untitledcharts.com/levels/UnCh-"+value.toLowerCase();
+  }else{
+    value=value.replace(/^sonolus:\/\//i,"https://");
+  }
+
+  return trustedChartUrl(value);
+}
 
-                                                                                                                                                                                                                        if(validValue(song.releasedAt)){
-                                                                                                                                                                                                                        lines.push(`**Released** • ${discordTimestamp(song.releasedAt)}`);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(validValue(song.mv)){
-                                                                                                                                                                                                                        lines.push(`**Original Song** • [MV](${clean(song.mv)})`);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const charts=getAvailableCharts(song);
-
-                                                                                                                                                                                                                        if(charts.length){
-                                                                                                                                                                                                                        lines.push("");
-
-                                                                                                                                                                                                                        for(const chart of charts){
-                                                                                                                                                                                                                        const label=`${chart.difficulty} • Lvl.${clean(chart.level)}`;
-
-                                                                                                                                                                                                                        const link=validValue(chart.link)
-                                                                                                                                                                                                                        ?`[**${label}**](${clean(chart.link)})`
-                                                                                                                                                                                                                        :`**${label}**`;
-
-                                                                                                                                                                                                                        lines.push(`${link} (${chart.nc} notes)`);
-                                                                                                                                                                                                                        }
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const jacket=await getJacketUrl(song,customRows);
-
-                                                                                                                                                                                                                        const embed={
-                                                                                                                                                                                                                        title:clean(song.displayTitle),
-                                                                                                                                                                                                                        description:lines.join("\n").slice(0,4096),
-                                                                                                                                                                                                                        color:SONG_INFO_COLOR
-                                                                                                                                                                                                                        };
-
-                                                                                                                                                                                                                        if(jacket){
-                                                                                                                                                                                                                        embed.thumbnail={url:jacket};
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        return {embeds:[embed]};
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        async function handleChartInfo(options){
-                                                                                                                                                                                                                        const songs=await getSongs();
-                                                                                                                                                                                                                        const song=findSong(songs,options.song);
-
-                                                                                                                                                                                                                        if(!song){
-                                                                                                                                                                                                                        return {content:"Song not found.",flags:64};
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const requestedDifficulty=clean(options.difficulty||"").toUpperCase();
-
-                                                                                                                                                                                                                        const chart=requestedDifficulty
-                                                                                                                                                                                                                        ?getChart(song,requestedDifficulty)
-                                                                                                                                                                                                                        :getDefaultChart(song);
-
-                                                                                                                                                                                                                        if(!chart){
-                                                                                                                                                                                                                        return {
-                                                                                                                                                                                                                        content:requestedDifficulty
-                                                                                                                                                                                                                        ?`No ${requestedDifficulty} chart found for this song.`
-                                                                                                                                                                                                                        :"No charts available for this song.",
-                                                                                                                                                                                                                        flags:64
-                                                                                                                                                                                                                        };
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const difficulty=chart.difficulty;
-                                                                                                                                                                                                                        const customRows=await getCustomRows();
-                                                                                                                                                                                                                        const rows=getSongCustomRows(song,customRows);
-                                                                                                                                                                                                                        const metadata=getChartMetadata(song,chart);
-
-                                                                                                                                                                                                                        const lines=[];
-                                                                                                                                                                                                                        const charter=getCharter(song,rows);
-
-                                                                                                                                                                                                                        if(validValue(charter)){
-                                                                                                                                                                                                                        lines.push(`**Charter** • ${charter}`);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const servers=getServerAvailabilityText(rows);
-
-                                                                                                                                                                                                                        if(servers){
-                                                                                                                                                                                                                        lines.push(`**Server Availability** • ${servers}`);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        lines.push(`**ID** • \`${getSongId(song)}\``);
-lines.push(`**BPM** • \`${validValue(song.bpm)?clean(song.bpm):"-"}\``);
-lines.push(`**Length** • \`${formatLength(song.gameLength)}\``);
-lines.push(`**Difficulty** • ${chart.difficulty} • Lvl.${clean(chart.level)}`);
-
-                                                                                                                                                                                                                        const high=["HARD","EXPERT","MASTER","APPEND"].includes(difficulty);
-
-                                                                                                                                                                                                                        if(high&&validValue(metadata.constant)){
-                                                                                                                                                                                                                        lines.push(`**Constant** • \`${clean(metadata.constant)}\``);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(high&&validValue(metadata.judgment)){
-                                                                                                                                                                                                                        lines.push(`**Judgment** • ${clean(metadata.judgment)}`);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(high&&validValue(metadata.elements)){
-                                                                                                                                                                                                                        lines.push(`**Elements** • ${clean(metadata.elements)}`);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        if(high&&validValue(metadata.history)){
-                                                                                                                                                                                                                        lines.push(`**History** • ${clean(metadata.history)}`);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        lines.push(`**Note Count** • \`${displayNumber(metadata.noteCount)}\``);
-                                                                                                                                                                                                                        lines.push("");
-                                                                                                                                                                                                                        lines.push(`**Likes** • \`${displayNumber(metadata.likes)}\``);
-                                                                                                                                                                                                                        lines.push(`**Comments** • \`${displayNumber(metadata.comments)}\``);
-                                                                                                                                                                                                                        lines.push(`**Privacy** • ${getPrivacyText(metadata)}`);
-
-                                                                                                                                                                                                                        if(validValue(metadata.description)){
-                                                                                                                                                                                                                        lines.push("**Description:**");
-                                                                                                                                                                                                                        lines.push(FENCE);
-                                                                                                                                                                                                                        lines.push(clean(metadata.description).slice(0,900));
-                                                                                                                                                                                                                        lines.push(FENCE);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const listen=quoteLink("LISTEN",song.audioLink);
-                                                                                                                                                                                                                        const play=quoteLink("PLAY",metadata.levelLink);
-
-                                                                                                                                                                                                                        const download=quoteLink(
-                                                                                                                                                                                                                        "DOWNLOAD",
-                                                                                                                                                                                                                        new URL("download/"+encodeURIComponent(metadata.lvlId),BASE_URL).href
-                                                                                                                                                                                                                        );
-
-                                                                                                                                                                                                                        const links=[play,listen,download].filter(Boolean).join("  |  ");
-
-                                                                                                                                                                                                                        if(links){
-                                                                                                                                                                                                                        lines.push("",links);
-                                                                                                                                                                                                                        }
-
-                                                                                                                                                                                                                        const embed={
-                                                                                                                                                                                                                        title:getChartTitle(song,chart),
-                                                                                                                                                                                                                        description:lines.join("\n").slice(0,4096),
-                                                                                                                                                                                                                        color:COLORS[difficulty]||COLORS.MASTER
-                                                                                                                                                                                                                        };    
-                                                                                                                                                                                                                            const jacket=await getJacketUrl(song,customRows);
-
-                                                                                                                                                                                                                            if(jacket){
-                                                                                                                                                                                                                            embed.thumbnail={url:jacket};
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            return {embeds:[embed]};
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            async function getJacketUrl(song,customRows){
-                                                                                                                                                                                                                            const row=customRows.find(r=>clean(r.id)===clean(song.id));
-
-                                                                                                                                                                                                                            if(row){
-                                                                                                                                                                                                                            const url=row.jacketUrl||row.jacket||"";
-
-                                                                                                                                                                                                                            if(validValue(url)){
-                                                                                                                                                                                                                            return clean(url);
-                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            return validValue(song.jacket)?clean(song.jacket):null;
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            // ---------- DOWNLOAD ----------
-
-                                                                                                                                                                                                                            async function downloadChart(lvlId){
-                                                                                                                                                                                                                            if(!validValue(lvlId)){
-                                                                                                                                                                                                                            return new Response("Missing chart ID",{status:400});
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            const songs=await getSongs();
-
-                                                                                                                                                                                                                            let chartData=null;
-                                                                                                                                                                                                                            let songTitle="chart";
-                                                                                                                                                                                                                            let difficulty="chart";
-
-                                                                                                                                                                                                                            for(const song of songs){
-                                                                                                                                                                                                                            const chart=getAvailableCharts(song)
-                                                                                                                                                                                                                            .find(c=>clean(c.lvlId)===clean(lvlId));
-
-                                                                                                                                                                                                                            if(chart){
-                                                                                                                                                                                                                            const metadata=getChartMetadata(song,chart);
-
-                                                                                                                                                                                                                            chartData=metadata.chartData;
-                                                                                                                                                                                                                            songTitle=clean(song.displayTitle)||"chart";
-                                                                                                                                                                                                                            difficulty=chart.difficulty.toLowerCase();
-
-                                                                                                                                                                                                                            break;
-                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            if(!validValue(chartData)){
-                                                                                                                                                                                                                            return new Response("Chart data not found",{status:404});
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            const filename=`${safeFilename(songTitle)}-${difficulty}.txt`;
-
-                                                                                                                                                                                                                            if(/^https?:\/\//i.test(clean(chartData))){
-                                                                                                                                                                                                                            const response=await fetch(clean(chartData));
-
-                                                                                                                                                                                                                            if(!response.ok){
-                                                                                                                                                                                                                            return new Response("Unable to retrieve chart data",{status:502});
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            return new Response(response.body,{
-                                                                                                                                                                                                                            status:200,
-                                                                                                                                                                                                                            headers:{
-                                                                                                                                                                                                                            "Content-Type":response.headers.get("Content-Type")||"application/octet-stream",
-                                                                                                                                                                                                                            "Content-Disposition":`attachment; filename="${filename}"`,
-                                                                                                                                                                                                                            "Cache-Control":"no-store"
-                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                            });
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            return new Response(clean(chartData),{
-                                                                                                                                                                                                                            status:200,
-                                                                                                                                                                                                                            headers:{
-                                                                                                                                                                                                                            "Content-Type":"text/plain;charset=utf-8",
-                                                                                                                                                                                                                            "Content-Disposition":`attachment; filename="${filename}"`,
-                                                                                                                                                                                                                            "Cache-Control":"no-store"
-                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                            });
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            function safeFilename(value){
-                                                                                                                                                                                                                            return clean(value)
-                                                                                                                                                                                                                            .replace(/[^a-z0-9_-]+/gi,"_")
-                                                                                                                                                                                                                            .slice(0,80)||"chart";
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            // ---------- UNTITLEDCHARTS ----------
-
-                                                                                                                                                                                                                            function extractLevelId(value){
-                                                                                                                                                                                                                            const match=clean(value).match(/UnCh-[0-9a-f]+/i);
-
-                                                                                                                                                                                                                            return match
-                                                                                                                                                                                                                            ?"UnCh-"+match[0].slice(5).toLowerCase()
-                                                                                                                                                                                                                            :null;
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            function absUrl(url){
-                                                                                                                                                                                                                            url=clean(url);
-
-                                                                                                                                                                                                                            if(!url){
-                                                                                                                                                                                                                            return "";
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            try{
-                                                                                                                                                                                                                            return new URL(url,"https://untitledcharts.com").href;
-                                                                                                                                                                                                                            }catch{
-                                                                                                                                                                                                                            return "";
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            function getLevelCharter(item){
-                                                                                                                                                                                                                            return getCharterValue(
-                                                                                                                                                                                                                            item.author||
-                                                                                                                                                                                                                            item.charter||
-                                                                                                                                                                                                                            item.creator||
-                                                                                                                                                                                                                            item.credit||
-                                                                                                                                                                                                                            item.owner||
-                                                                                                                                                                                                                            ""
-                                                                                                                                                                                                                            );
-                                                                                                                                                                                                                            }
-
-                                                                                                                                                                                                                            
 function parseSonolusLevelUrl(input){
-const url=new URL(String(input).trim());
-if(!["https:","http:"].includes(url.protocol))throw new Error("Invalid URL protocol.");
-const pathname=url.pathname.replace(/\/+$/,"");
-const match=pathname.match(/^(.*)\/(sonolus\/)?levels\/([^/]+)$/);
-if(!match)throw new Error("Invalid Sonolus level URL.");
-const prefix=match[1]||"";
-const levelId=decodeURIComponent(match[3]);
-return{
-apiUrl:`${url.origin}${prefix}/sonolus/levels/${encodeURIComponent(levelId)}`,
-dataBase:`${url.origin}${prefix}/`
-};
+  const url=normalizeChartInput(input);
+
+  const match=url.pathname
+    .replace(/\/+$/,"")
+    .match(/^(.*?)\/(?:sonolus\/)?levels\/([^/]+)$/);
+
+  if(!match){
+    return null;
+  }
+
+  const prefix=match[1];
+  const levelId=decodeURIComponent(match[2]);
+
+  const apiUrl=new URL(
+    `${prefix}/sonolus/levels/${encodeURIComponent(levelId)}`,
+    url.origin
+  );
+
+  apiUrl.search=url.search;
+
+  return {
+    apiUrl:apiUrl.href,
+    dataBase:`${url.origin}${prefix}/`
+  };
+}
+
+function resolveResource(resource,base){
+  const value=typeof resource==="string"
+    ?resource
+    :resource?.url;
+
+  if(!validValue(value)){
+    return null;
+  }
+
+  const absolute=/^https?:\/\//i.test(value)
+    ?value
+    :new URL(
+      String(value).replace(/^\/+/,""),
+      base
+    ).href;
+
+  return trustedChartUrl(absolute).href;
+}
+
+function getLevelCharter(item){
+  return getCharterValue(
+    item.author||
+    item.charter||
+    item.creator||
+    item.credit||
+    item.owner||
+    ""
+  );
+}
+
+async function fetchTrusted(url){
+  let current=trustedChartUrl(url);
+
+  for(let i=0;i<5;i++){
+    const response=await fetch(current.href,{
+      headers:{Accept:"application/json"},
+      redirect:"manual",
+      signal:AbortSignal.timeout(10000)
+    });
+
+    if(![301,302,303,307,308].includes(response.status)){
+      return response;
+    }
+
+    const location=response.headers.get("location");
+
+    if(!location){
+      throw new Error("Chart API redirect has no destination.");
+    }
+
+    current=trustedChartUrl(
+      new URL(location,current).href
+    );
+  }
+
+  throw new Error("Too many chart API redirects.");
 }
 
 async function fetchLevelInfo(input){
-const {apiUrl,dataBase}=parseSonolusLevelUrl(input);
-const response=await fetch(apiUrl,{headers:{Accept:"application/json"}});
-if(!response.ok)throw new Error(`Sonolus API returned HTTP ${response.status}.`);
-const item=await response.json();
-return{
-title:clean(item.title)||"Chart",
-chartUrl:item.data?.url?new URL(item.data.url,dataBase).href:null,
-jacketUrl:item.cover?.url?new URL(item.cover.url,dataBase).href:null,
-rating:validValue(item.rating)?item.rating:null,
-charter:getLevelCharter(item)
-};
+  const parsed=parseSonolusLevelUrl(input);
+
+  // Direct chart data URLs require no metadata request.
+  if(!parsed){
+    const url=normalizeChartInput(input);
+
+    return {
+      title:"Chart",
+      chartUrl:url.href,
+      jacketUrl:null,
+      rating:null,
+      charter:""
+    };
+  }
+
+  const {apiUrl,dataBase}=parsed;
+
+  const response=await fetchTrusted(apiUrl);
+
+  if(!response.ok){
+    throw new Error(
+      `Sonolus API returned HTTP ${response.status}.`
+    );
+  }
+
+  const payload=await response.json();
+
+  const item=payload.item??payload.level??payload;
+
+  const chartUrl=resolveResource(
+    item.data??item.chartData??item.chart_url,
+    dataBase
+  );
+
+  let jacketUrl=null;
+
+  try{
+    jacketUrl=resolveResource(
+      item.cover??item.jacket,
+      dataBase
+    );
+  }catch(error){
+    console.warn("Skipping chart cover",error.message);
+  }
+
+  if(!chartUrl){
+    throw new Error(
+      "The Sonolus level response contains no chart data URL (item.data.url)."
+    );
+  }
+
+  return {
+    title:clean(item.title)||"Chart",
+    chartUrl,
+    jacketUrl,
+    rating:validValue(item.rating)?item.rating:null,
+    charter:getLevelCharter(item)
+  };
 }
 
-                                                                                                                                                                                                                                                                                                                                                    // ---------- CHART PREVIEW ----------
+// ---------- CHART PREVIEW ----------
 
-                                                                                                                                                                                                                                                                                                                                                    async function runChartPreview(interaction,options){
-                                                                                                                                                                                                                                                                                                                                                    const hook=`https://discord.com/api/v10/webhooks/${APP_ID}/${interaction.token}/messages/@original`;
-                                                                                                                                                                                                                                                                                                                                                    const fail=message=>fetch(hook,{
-                                                                                                                                                                                                                                                                                                                                                    method:"PATCH",
-                                                                                                                                                                                                                                                                                                                                                    headers:{"Content-Type":"application/json"},
-                                                                                                                                                                                                                                                                                                                                                    body:JSON.stringify({content:String(message).slice(0,1900),embeds:[]})
-                                                                                                                                                                                                                                                                                                                                                    });
+async function runChartPreview(interaction,options){
+  const hook=`https://discord.com/api/v10/webhooks/${APP_ID}/${interaction.token}/messages/@original`;
 
-                                                                                                                                                                                                                                                                                                                                                    try{
-                                                                                                                                                                                                                                                                                                                                                    if(!globalThis.RENDER_URL||!globalThis.RENDER_SECRET){
-                                                                                                                                                                                                                                                                                                                                                    return await fail("Renderer is not configured.");
-                                                                                                                                                                                                                                                                                                                                                    }
+  const fail=message=>fetch(hook,{
+    method:"PATCH",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      content:String(message).slice(0,1900),
+      embeds:[],
+      allowed_mentions:{parse:[]}
+    })
+  });
 
-                                                                                                                                                                                                                                                                                                                                                    let title;
-                                                                                                                                                                                                                                                                                                                                                    let chartUrl;
-                                                                                                                                                                                                                                                                                                                                                    let jacket;
-                                                                                                                                                                                                                                                                                                                                                    let difficulty=null;
-                                                                                                                                                                                                                                                                                                                                                    let level=null;
-                                                                                                                                                                                                                                                                                                                                                    let charter="";
+  try{
+    if(!globalThis.RENDER_URL||!globalThis.RENDER_SECRET){
+      return await fail("Renderer is not configured.");
+    }
 
-                                                                                                                                                                                                                                                                                                                                                    const songInput=clean(options.song||"");
-const requested=clean(options.difficulty||"").toUpperCase();
-const isDirectUrl=/^https?:\/\//i.test(songInput);
-const levelId=isDirectUrl?null:extractLevelId(songInput);
+    let title;
+    let chartUrl;
+    let jacket;
+    let difficulty=null;
+    let level=null;
+    let charter="";
 
-if(isDirectUrl||levelId){
-const info=await fetchLevelInfo(songInput);
+    const songInput=clean(options.song||"")
+      .replace(/^<(.+)>$/,"$1");
 
-title=info.title;
-chartUrl=info.chartUrl;
-jacket=info.jacketUrl;
-level=info.rating;
-difficulty=null;
-charter=info.charter;
+    const requested=clean(options.difficulty||"").toUpperCase();
 
-if(!chartUrl||!/^https?:\/\//i.test(chartUrl)){
-return await fail("This level has no chart data link.");
+    if(isChartReference(songInput)){
+      const info=await fetchLevelInfo(songInput);
+
+      title=info.title;
+      chartUrl=info.chartUrl;
+      jacket=info.jacketUrl;
+      level=info.rating;
+      charter=info.charter;
+
+      if(DIFFICULTIES.includes(requested)){
+        difficulty=requested;
+      }
+
+    }else{
+      const songs=await getSongs();
+      const song=findSong(songs,options.song);
+
+      if(!song){
+        return await fail("Song not found.");
+      }
+
+      const chart=requested
+        ?getChart(song,requested)
+        :getDefaultChart(song);
+
+      if(!chart){
+        return await fail(
+          requested
+            ?`No ${requested} chart found for this song.`
+            :"No charts available for this song."
+        );
+      }
+
+      const metadata=getChartMetadata(song,chart);
+
+      chartUrl=clean(metadata.chartData);
+
+      if(!/^https?:\/\//i.test(chartUrl)){
+        return await fail(
+          "This chart has no downloadable chart data link."
+        );
+      }
+
+      const customRows=await getCustomRows();
+
+      jacket=await getJacketUrl(song,customRows);
+      title=clean(song.displayTitle);
+      difficulty=chart.difficulty;
+      level=chart.level;
+
+      charter=getCharter(
+        song,
+        getChartCustomRows(song,chart,customRows)
+      );
+    }
+
+    const knownDifficulty=DIFFICULTIES.includes(difficulty);
+
+    const levelLabel=validValue(level)
+      ?` Lvl.${clean(level)}`
+      :"";
+
+    const embedTitle=knownDifficulty
+      ?`${title} • ${difficulty}${levelLabel}`
+      :`${title}${levelLabel?` •${levelLabel}`:""}`;
+
+    const embedColor=knownDifficulty
+      ?COLORS[difficulty]
+      :UNKNOWN_DIFFICULTY_COLOR;
+
+    const embedFooter=validValue(charter)
+      ?clean(charter)
+      :"";
+
+    const response=await fetch(globalThis.RENDER_URL,{
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json",
+        "Authorization":"Bearer "+globalThis.RENDER_SECRET
+      },
+      body:JSON.stringify({
+        token:interaction.token,
+        chart_url:chartUrl,
+        title,
+        embed_title:embedTitle,
+        jacket_url:jacket,
+        difficulty:knownDifficulty?difficulty:"",
+        level,
+        embed_color:embedColor,
+        charter:embedFooter,
+        embed_footer:embedFooter
+      }),
+      signal:AbortSignal.timeout(25000)
+    });
+
+    if(!response.ok){
+      const body=await response.text();
+
+      return await fail(
+        response.status===502
+          ?"Renderer Initialisation • https://axxia-metadata.onrender.com/"
+          :"Renderer error "+response.status+": "+body.slice(0,500)
+      );
+    }
+
+  }catch(error){
+    const waking=error&&(
+      error.name==="TimeoutError"||
+      error.name==="AbortError"
+    );
+
+    await fail(
+      waking
+        ?"Renderer is waking up or the chart server is slow. Try again in a minute."
+        :"Error: "+String(error&&error.message||error)
+    );
+  }
 }
 
-}else{
-                                                                                                                                                                                                                                                                                                                                                    const songs=await getSongs();
-                                                                                                                                                                                                                                                                                                                                                    const song=findSong(songs,options.song);
+// ---------- CO-OP ROOM MANAGEMENT ----------
 
-                                                                                                                                                                                                                                                                                                                                                    if(!song){
-                                                                                                                                                                                                                                                                                                                                                    return await fail("Song not found.");
-                                                                                                                                                                                                                                                                                                                                                    }
+const ROOM_DEFAULT="coop";
+const ROOM_CODE=/^\d{5}$/;
+const ROOM_SLOTS=/^[1-4F]$/i;
 
-                                                                                                                                                                                                                                                                                                                                                    const chart=requested?getChart(song,requested):getDefaultChart(song);
+function readRoomName(name){
+  const m=clean(name).match(
+    /^(EN|JP)[\s-]*•[\s-]*(\d{5})(?:[_-]([1-4F]))?$/i
+  );
 
-                                                                                                                                                                                                                                                                                                                                                    if(!chart){
-                                                                                                                                                                                                                                                                                                                                                    return await fail(
-                                                                                                                                                                                                                                                                                                                                                    requested
-                                                                                                                                                                                                                                                                                                                                                    ?`No ${requested} chart found for this song.`
-                                                                                                                                                                                                                                                                                                                                                    :"No charts available for this song."
-                                                                                                                                                                                                                                                                                                                                                    );
-                                                                                                                                                                                                                                                                                                                                                    }
+  return m?{
+    server:m[1].toUpperCase(),
+    code:m[2],
+    slots:m[3]?.toUpperCase()||null
+  }:null;
+}
 
-                                                                                                                                                                                                                                                                                                                                                    const metadata=getChartMetadata(song,chart);
-                                                                                                                                                                                                                                                                                                                                                    chartUrl=clean(metadata.chartData);
+function roomName(code,server="EN",slots=null){
+  return `${server.toUpperCase()} • ${code}${slots?"_"+slots.toUpperCase():""}`;
+}
 
-                                                                                                                                                                                                                                                                                                                                                    if(!/^https?:\/\//i.test(chartUrl)){
-                                                                                                                                                                                                                                                                                                                                                    return await fail("This chart has no downloadable chart data link.");
-                                                                                                                                                                                                                                                                                                                                                    }
+// Examples:
+// %rm 12345       -> EN • 12345
+// %rm 12345 jp    -> JP • 12345_4
+// %rm 12345 jp 2  -> JP • 12345_2
+// %rm 3           -> Update slots to 3
+// %rm f           -> Update slots to F
+// %rm anything    -> coop
+// %rm             -> coop
 
-                                                                                                                                                                                                                                                                                                                                                    const customRows=await getCustomRows();
+function parseRoomShortcut(content){
+  const match=clean(content).match(/^%rm(?:\s+(.*))?$/is);
 
-                                                                                                                                                                                                                                                                                                                                                    jacket=await getJacketUrl(song,customRows);
-                                                                                                                                                                                                                                                                                                                                                    title=clean(song.displayTitle);
-                                                                                                                                                                                                                                                                                                                                                    difficulty=chart.difficulty;
-                                                                                                                                                                                                                                                                                                                                                    level=chart.level;
+  if(!match){
+    return null;
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    const chartRows=getChartCustomRows(song,chart,customRows);
-                                                                                                                                                                                                                                                                                                                                                    charter=getCharter(song,chartRows);
-                                                                                                                                                                                                                                                                                                                                                    }
+  const args=clean(match[1]).split(/\s+/).filter(Boolean);
 
-                                                                                                                                                                                                                                                                                                                                                    const knownDifficulty=DIFFICULTIES.includes(difficulty);
+  if(args.length===1&&ROOM_SLOTS.test(args[0])){
+    return {
+      slots:args[0].toUpperCase()
+    };
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    const embedTitle=knownDifficulty
-                                                                                                                                                                                                                                                                                                                                                    ?`${title} • ${difficulty} Lvl.${clean(level)}`
-                                                                                                                                                                                                                                                                                                                                                    :`${title}${validValue(level)?` • Lvl.${clean(level)}`:""}`;
+  if(
+    args.length>=1&&
+    args.length<=3&&
+    ROOM_CODE.test(args[0])
+  ){
+    const result={room_code:args[0]};
+    let valid=true;
 
-                                                                                                                                                                                                                                                                                                                                                    const embedColor=knownDifficulty
-                                                                                                                                                                                                                                                                                                                                                    ?COLORS[difficulty]
-                                                                                                                                                                                                                                                                                                                                                    :UNKNOWN_DIFFICULTY_COLOR;
+    for(const arg of args.slice(1)){
+      if(/^(EN|JP)$/i.test(arg)&&!result.server){
+        result.server=arg.toUpperCase();
+      }else if(ROOM_SLOTS.test(arg)&&!result.slots){
+        result.slots=arg.toUpperCase();
+      }else{
+        valid=false;
+      }
+    }
 
-                                                                                                                                                                                                                                                                                                                                                    const embedFooter=validValue(charter)?clean(charter):"";
+    if(valid){
+      return result;
+    }
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    const response=await fetch(globalThis.RENDER_URL,{
-                                                                                                                                                                                                                                                                                                                                                    method:"POST",
-                                                                                                                                                                                                                                                                                                                                                    headers:{
-                                                                                                                                                                                                                                                                                                                                                    "Content-Type":"application/json",
-                                                                                                                                                                                                                                                                                                                                                    "Authorization":"Bearer "+globalThis.RENDER_SECRET
-                                                                                                                                                                                                                                                                                                                                                    },
-                                                                                                                                                                                                                                                                                                                                                    body:JSON.stringify({
-                                                                                                                                                                                                                                                                                                                                                    token:interaction.token,
-                                                                                                                                                                                                                                                                                                                                                    chart_url:chartUrl,
-                                                                                                                                                                                                                                                                                                                                                    title,
-                                                                                                                                                                                                                                                                                                                                                    embed_title:embedTitle,
-                                                                                                                                                                                                                                                                                                                                                    jacket_url:jacket,
-                                                                                                                                                                                                                                                                                                                                                    difficulty:knownDifficulty?difficulty:"",
-                                                                                                                                                                                                                                                                                                                                                    level,
-                                                                                                                                                                                                                                                                                                                                                    embed_color:embedColor,
-                                                                                                                                                                                                                                                                                                                                                    charter:embedFooter,
-                                                                                                                                                                                                                                                                                                                                                    embed_footer:embedFooter
-                                                                                                                                                                                                                                                                                                                                                    }),
-                                                                                                                                                                                                                                                                                                                                                    signal:AbortSignal.timeout(25000)
-                                                                                                                                                                                                                                                                                                                                                    });
+  return {reset:true};
+}
 
-                                                                                                                                                                                                                                                                                                                                                    if(!response.ok){
-                                                                                                                                                                                                                                                                                                                                                    const body=await response.text();
-                                                                                                                                                                                                                                                                                                                                                    return await fail(
-                                                                                                                                                                                                                                                                                                                                                    response.status===502
-                                                                                                                                                                                                                                                                                                                                                    ?"Renderer Initialisation • https://axxia-metadata.onrender.com/"
-                                                                                                                                                                                                                                                                                                                                                    :"Renderer error "+response.status+": "+body.slice(0,500)
-                                                                                                                                                                                                                                                                                                                                                    );
-                                                                                                                                                                                                                                                                                                                                                    }
+function nextRoomName(currentName,options){
+  if(options.reset===true){
+    return ROOM_DEFAULT;
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    }catch(error){
-                                                                                                                                                                                                                                                                                                                                                    const waking=error&&(error.name==="TimeoutError"||error.name==="AbortError");
+  const current=readRoomName(currentName);
 
-                                                                                                                                                                                                                                                                                                                                                    await fail(
-                                                                                                                                                                                                                                                                                                                                                    waking
-                                                                                                                                                                                                                                                                                                                                                    ?"Renderer is waking up. Try again in a minute."
-                                                                                                                                                                                                                                                                                                                                                    :"Error: "+String(error&&error.message||error)
-                                                                                                                                                                                                                                                                                                                                                    );
-                                                                                                                                                                                                                                                                                                                                                    }    
-                                                                                                                                                                                                                                                                                                                                                    }
+  const code=clean(options.room_code);
+  const server=clean(options.server).toUpperCase();
+  const slots=clean(options.slots).toUpperCase();
 
-                                                                                                                                                                                                                                                                                                                                                    // ---------- PERFORMANCE POINTS ----------
+  if(code&&!ROOM_CODE.test(code)){
+    throw new Error("Room code must contain exactly five digits.");
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    async function handlePerformancePoints(options){
-                                                                                                                                                                                                                                                                                                                                                    const songs=await getSongs();
-                                                                                                                                                                                                                                                                                                                                                    const customMode=!validValue(options.song);
+  if(server&&!/^(EN|JP)$/.test(server)){
+    throw new Error("Server must be EN or JP.");
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    let song=null;
-                                                                                                                                                                                                                                                                                                                                                    let chart=null;
-                                                                                                                                                                                                                                                                                                                                                    let difficulty=clean(options.difficulty||"MASTER").toUpperCase();
-                                                                                                                                                                                                                                                                                                                                                    let rating=0;
-                                                                                                                                                                                                                                                                                                                                                    let nc=0;
-                                                                                                                                                                                                                                                                                                                                                    let title="Custom Chart";
-                                                                                                                                                                                                                                                                                                                                                    let jacket=null;
-                                                                                                                                                                                                                                                                                                                                                    let customRows=[];
+  if(slots&&!ROOM_SLOTS.test(slots)){
+    throw new Error("Slots must be 1, 2, 3, 4 or F.");
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    if(customMode){
-                                                                                                                                                                                                                                                                                                                                                    rating=numberValue(options.constant,0);
-                                                                                                                                                                                                                                                                                                                                                    nc=numberValue(options.nc,0);
+  if(code){
+    const region=server||"EN";
 
-                                                                                                                                                                                                                                                                                                                                                    if(rating<=0||nc<=0){
-                                                                                                                                                                                                                                                                                                                                                    return {content:"Custom mode requires both constant and NC.",flags:64};
-                                                                                                                                                                                                                                                                                                                                                    }
+    return roomName(
+      code,
+      region,
+      slots||(region==="JP"?"4":null)
+    );
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    }else{
-                                                                                                                                                                                                                                                                                                                                                    song=findSong(songs,options.song);
+  if(!server&&!slots){
+    return ROOM_DEFAULT;
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    if(!song){
-                                                                                                                                                                                                                                                                                                                                                    return {content:"Song not found.",flags:64};
-                                                                                                                                                                                                                                                                                                                                                    }
+  if(!current){
+    throw new Error(
+      "No active room. Set a five-digit room code first."
+    );
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    const available=getAvailableCharts(song);
+  return roomName(
+    current.code,
+    server||current.server,
+    slots||current.slots
+  );
+}
 
-                                                                                                                                                                                                                                                                                                                                                    if(!available.length){
-                                                                                                                                                                                                                                                                                                                                                    return {content:"No charts available for this song.",flags:64};
-                                                                                                                                                                                                                                                                                                                                                    }
+// ---------- DISCORD CHANNEL API ----------
 
-                                                                                                                                                                                                                                                                                                                                                    if(!options.difficulty){
-                                                                                                                                                                                                                                                                                                                                                    chart=available.find(c=>c.difficulty==="MASTER")||available[0];
-                                                                                                                                                                                                                                                                                                                                                    }else{
-                                                                                                                                                                                                                                                                                                                                                    chart=available.find(c=>c.difficulty===difficulty);
-                                                                                                                                                                                                                                                                                                                                                    }
+async function discordBotRequest(path,method="GET",body){
+  if(!globalThis.BOT_TOKEN){
+    throw new Error("BOT_TOKEN is not configured.");
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    if(!chart){
-                                                                                                                                                                                                                                                                                                                                                    return {content:`No ${difficulty} chart found for this song.`,flags:64};
-                                                                                                                                                                                                                                                                                                                                                    }
+  const response=await fetch(
+    "https://discord.com/api/v10"+path,
+    {
+      method,
+      headers:{
+        Authorization:"Bot "+globalThis.BOT_TOKEN,
+        "Content-Type":"application/json"
+      },
+      ...(body===undefined?{}:{
+        body:JSON.stringify(body)
+      }),
+      signal:AbortSignal.timeout(10000)
+    }
+  );
 
-                                                                                                                                                                                                                                                                                                                                                    difficulty=chart.difficulty;
-                                                                                                                                                                                                                                                                                                                                                    rating=numberValue(chart.constant,numberValue(chart.level,0));
-                                                                                                                                                                                                                                                                                                                                                    nc=chart.nc;
-                                                                                                                                                                                                                                                                                                                                                    title=getChartTitle(song,chart);
+  const result=await response.json().catch(()=>({}));
 
-                                                                                                                                                                                                                                                                                                                                                    customRows=await getCustomRows();
-                                                                                                                                                                                                                                                                                                                                                    jacket=await getJacketUrl(song,customRows);
-                                                                                                                                                                                                                                                                                                                                                    }
+  if(!response.ok){
+    if(response.status===429){
+      throw new Error(
+        `Discord rename rate limit. Retry in ${Math.ceil(result.retry_after||1)} seconds.`
+      );
+    }
 
-                                                                                                                                                                                                                                                                                                                                                    if(!DIFFICULTIES.includes(difficulty)){
-                                                                                                                                                                                                                                                                                                                                                    difficulty="MASTER";
-                                                                                                                                                                                                                                                                                                                                                    }
+    if(response.status===403){
+      throw new Error(
+        "The bot needs Manage Channels permission in this channel."
+      );
+    }
 
-                                                                                                                                                                                                                                                                                                                                                    const great=numberValue(options.great,0);
-                                                                                                                                                                                                                                                                                                                                                    const good=numberValue(options.good,0);
-                                                                                                                                                                                                                                                                                                                                                    const bad=numberValue(options.bad,0);
-                                                                                                                                                                                                                                                                                                                                                    const miss=numberValue(options.miss,0);
-                                                                                                                                                                                                                                                                                                                                                    const combo=options.combo===undefined?nc:numberValue(options.combo,-1);
-                                                                                                                                                                                                                                                                                                                                                    const speed=options.speed===undefined?1:numberValue(options.speed,1);
+    throw new Error(
+      `Discord API error ${response.status}: ${clean(result.message)||"request failed"}`
+    );
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    if([great,good,bad,miss,combo].some(value=>!Number.isInteger(value)||value<0)){
-                                                                                                                                                                                                                                                                                                                                                    return {content:"Judgments and combo must be non-negative integers.",flags:64};
-                                                                                                                                                                                                                                                                                                                                                    }
+  return result;
+}
 
-                                                                                                                                                                                                                                                                                                                                                    if(great+good+bad+miss>nc){
-                                                                                                                                                                                                                                                                                                                                                    return {content:"The total judgments cannot exceed NC.",flags:64};
-                                                                                                                                                                                                                                                                                                                                                    }
+async function renameRoom(channelId,guildId,options){
+  if(
+    !/^\d{16,22}$/.test(clean(channelId))||
+    !/^\d{16,22}$/.test(clean(guildId))
+  ){
+    throw new Error(
+      "Room commands only work in a server channel."
+    );
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    if(combo>nc){
-                                                                                                                                                                                                                                                                                                                                                    return {content:"Combo cannot exceed NC.",flags:64};
-                                                                                                                                                                                                                                                                                                                                                    }
+  const channel=await discordBotRequest(
+    `/channels/${channelId}`
+  );
 
-                                                                                                                                                                                                                                                                                                                                                    if(speed<0.5||speed>2){
-                                                                                                                                                                                                                                                                                                                                                    return {content:"Speed must be between 0.50 and 2.00.",flags:64};
-                                                                                                                                                                                                                                                                                                                                                    }
+  if(
+    channel.guild_id!==guildId||
+    ![0,2,5,13,15,16].includes(channel.type)
+  ){
+    throw new Error("Unsupported server channel.");
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    const perfect=nc-great-good-bad-miss;
-                                                                                                                                                                                                                                                                                                                                                    const chartWeight=2.3335e-17*Math.pow(rating,13.06);
+  const ids=clean(globalThis.ROOM_CHANNEL_IDS)
+    .split(/[,\s]+/)
+    .filter(Boolean);
 
-                                                                                                                                                                                                                                                                                                                                                    const chartRating=rating*Math.pow(
-                                                                                                                                                                                                                                                                                                                                                    Math.exp(1.69852*(Math.pow(speed,1.77)-1))*
-                                                                                                                                                                                                                                                                                                                                                    (difficulty==="APPEND"?1+Math.pow((39-rating)/13,2):1),
-                                                                                                                                                                                                                                                                                                                                                    1/13.01
-                                                                                                                                                                                                                                                                                                                                                    );
+  if(
+    ids.length
+      ?!ids.includes(channelId)
+      :!(
+        clean(channel.name).toLowerCase()===ROOM_DEFAULT||
+        readRoomName(channel.name)
+      )
+  ){
+    throw new Error(
+      "This is not a configured co-op channel."
+    );
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    const arc=calculateArc(rating,perfect,great,good,bad,miss,nc);
-                                                                                                                                                                                                                                                                                                                                                    const aim=calculateAim(combo,nc);
-                                                                                                                                                                                                                                                                                                                                                    const skill=calculateSkill(rating,great,combo,miss,nc);
-                                                                                                                                                                                                                                                                                                                                                    const pp=chartWeight*(arc*aim*skill);
-                                                                                                                                                                                                                                                                                                                                                    const ranked=3*perfect+2*great+good;
+  const name=nextRoomName(channel.name,options);
 
-                                                                                                                                                                                                                                                                                                                                                    const result=perfect===nc
-                                                                                                                                                                                                                                                                                                                                                    ?"ALL PERFECT"
-                                                                                                                                                                                                                                                                                                                                                    :good===0&&bad===0&&miss===0
-                                                                                                                                                                                                                                                                                                                                                    ?"FULL COMBO"
-                                                                                                                                                                                                                                                                                                                                                    :miss>13
-                                                                                                                                                                                                                                                                                                                                                    ?"FAILED"
-                                                                                                                                                                                                                                                                                                                                                    :"SHOW CLEAR";
+  if(channel.name===name){
+    return {
+      name:channel.name,
+      changed:false
+    };
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    const lines=[];
+  const updated=await discordBotRequest(
+    `/channels/${channelId}`,
+    "PATCH",
+    {name}
+  );
 
-                                                                                                                                                                                                                                                                                                                                                    if(speed!==1){
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`**Speed** • \`${speed.toFixed(2)}\``,"");
-                                                                                                                                                                                                                                                                                                                                                    }
+  return {
+    name:updated.name||name,
+    changed:true
+  };
+}
 
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`**Constant** • \`${rating}\``);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`**Constant Value** • \`${chartRating.toFixed(2)}\``);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`**Chart Weight** • \`${chartWeight.toFixed(1)}pp\``);
-                                                                                                                                                                                                                                                                                                                                                    lines.push("");
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`# PP • ${pp.toFixed(2)}`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`## ${result}`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`### Combo • ${combo}`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`> Perfect • ${perfect}`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`> Great • ${great}`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`> Good • ${good}`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`> Bad • ${bad}`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`> Miss • ${miss}`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push("");
-                                                                                                                                                                                                                                                                                                                                                    lines.push(FENCE);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`AIM • ${(aim*100).toFixed(1)}%`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`ARC • ${(arc*100).toFixed(1)}%`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`SKILL • ${(skill*100).toFixed(1)}%`);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(FENCE);
-                                                                                                                                                                                                                                                                                                                                                    lines.push(`Ranked Match • \`${ranked}\``);
+// ---------- ROOM SLASH COMMAND ----------
 
-                                                                                                                                                                                                                                                                                                                                                    const embed={
-                                                                                                                                                                                                                                                                                                                                                    title,
-                                                                                                                                                                                                                                                                                                                                                    description:lines.join("\n"),
-                                                                                                                                                                                                                                                                                                                                                    color:COLORS[difficulty]||COLORS.MASTER
-                                                                                                                                                                                                                                                                                                                                                    };
+async function runRoomSlash(interaction,options){
+  let content;
 
-                                                                                                                                                                                                                                                                                                                                                    if(jacket){
-                                                                                                                                                                                                                                                                                                                                                    embed.thumbnail={url:jacket};
-                                                                                                                                                                                                                                                                                                                                                    }
+  try{
+    const result=await renameRoom(
+      interaction.channel_id||interaction.channel?.id,
+      interaction.guild_id,
+      options
+    );
 
-                                                                                                                                                                                                                                                                                                                                                    return {embeds:[embed]};
-                                                                                                                                                                                                                                                                                                                                                    }
+    content=`Room ${result.changed?"renamed to":"already named"} **${result.name}**.`;
 
-                                                                                                                                                                                                                                                                                                                                                    // ---------- PERFORMANCE CALCULATIONS ----------
+  }catch(error){
+    content=String(error.message||error);
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    function calculateArc(rating,perfect,great,good,bad,miss,nc){
-                                                                                                                                                                                                                                                                                                                                                    if(!nc){
-                                                                                                                                                                                                                                                                                                                                                    return 0;
-                                                                                                                                                                                                                                                                                                                                                    }
+  const hook=`https://discord.com/api/v10/webhooks/${APP_ID}/${interaction.token}/messages/@original`;
 
-                                                                                                                                                                                                                                                                                                                                                    try{
-                                                                                                                                                                                                                                                                                                                                                    const grV=-27000/Math.pow(rating,3);
-                                                                                                                                                                                                                                                                                                                                                    const gdV=-21952/Math.pow(rating,3);
-                                                                                                                                                                                                                                                                                                                                                    const brV=-20000/Math.pow(rating,3);
+  const response=await fetch(hook,{
+    method:"PATCH",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      content,
+      allowed_mentions:{parse:[]}
+    })
+  });
 
-                                                                                                                                                                                                                                                                                                                                                    const grR=great/nc;
-                                                                                                                                                                                                                                                                                                                                                    const gdR=good/nc;
-                                                                                                                                                                                                                                                                                                                                                    const brR=(bad+miss)/nc;
+  if(!response.ok){
+    console.error("Room slash reply failed",response.status);
+  }
+}
 
-                                                                                                                                                                                                                                                                                                                                                    return Math.max(
-                                                                                                                                                                                                                                                                                                                                                    0,
-                                                                                                                                                                                                                                                                                                                                                    (
-                                                                                                                                                                                                                                                                                                                                                    perfect+
-                                                                                                                                                                                                                                                                                                                                                    nc*grV*Math.pow(grR,0.45)+
-                                                                                                                                                                                                                                                                                                                                                    nc*gdV*Math.pow(gdR,0.35)+
-                                                                                                                                                                                                                                                                                                                                                    nc*brV*Math.pow(brR,0.2)
-                                                                                                                                                                                                                                                                                                                                                    )/nc
-                                                                                                                                                                                                                                                                                                                                                    );
+// ---------- ROOM MESSAGE RELAY ----------
 
-                                                                                                                                                                                                                                                                                                                                                    }catch{
-                                                                                                                                                                                                                                                                                                                                                    return 0;
-                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                    }
+async function handleRoomRelay(request){
+  if(request.method!=="POST"){
+    return json({error:"Method not allowed"},405);
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    function calculateAim(combo,nc){
-                                                                                                                                                                                                                                                                                                                                                    if(!nc){
-                                                                                                                                                                                                                                                                                                                                                    return 0;
-                                                                                                                                                                                                                                                                                                                                                    }
+  const secret=globalThis.ROOM_RELAY_SECRET;
 
-                                                                                                                                                                                                                                                                                                                                                    const ratio=combo/nc;
-                                                                                                                                                                                                                                                                                                                                                    return Math.pow(ratio,1.16)*(2-ratio);
-                                                                                                                                                                                                                                                                                                                                                    }
+  if(
+    !secret||
+    request.headers.get("authorization")!=="Bearer "+secret
+  ){
+    return json({error:"Unauthorized"},401);
+  }
 
-                                                                                                                                                                                                                                                                                                                                                    function calculateSkill(rating,great,combo,miss,nc){
-                                                                                                                                                                                                                                                                                                                                                    if(great===0){
-                                                                                                                                                                                                                                                                                                                                                    return 1;
-                                                                                                                                                                                                                                                                                                                                                    }
+  try{
+    const data=await request.json();
+    const options=parseRoomShortcut(data.content);
 
-                                                                                                                                                                                                                                                                                                                                                    if(combo===nc){
-                                                                                                                                                                                                                                                                                                                                                    return Math.pow((rating-17.9)/21.2,0.45);
-                                                                                                                                                                                                                                                                                                                                                    }
+    if(!options){
+      return json({error:"Not a room shortcut"},400);
+    }
 
-                                                                                                                                                                                                                                                                                                                                                    if(miss<=13){
-                                                                                                                                                                                                                                                                                                                                                    return Math.pow((rating-21.9)/17.2,0.55);
-                                                                                                                                                                                                                                                                                                                                                    }
+    return json(
+      await renameRoom(
+        data.channel_id,
+        data.guild_id,
+        options
+      )
+    );
 
-                                                                                                                                                                                                                                                                                                                                                    return Math.pow((rating-28.9)/10,0.65);
-                                                                                                                                                                                                                                                                                                                                                    }
+  }catch(error){
+    return json({
+      error:String(error.message||error)
+    },400);
+  }
+}
+
+// ---------- PERFORMANCE POINTS ----------
+
+async function handlePerformancePoints(options){
+  const customMode=!validValue(options.song);
+
+  let song=null;
+  let chart=null;
+  let difficulty=clean(options.difficulty||"MASTER").toUpperCase();
+  let rating=0;
+  let nc=0;
+  let title="Custom Chart";
+  let jacket=null;
+  let customRows=[];
+
+  if(customMode){
+    rating=numberValue(options.constant,0);
+    nc=numberValue(options.nc,0);
+
+    if(rating<=0||nc<=0){
+      return {
+        content:"Custom mode requires both constant and NC.",
+        flags:64
+      };
+    }
+
+  }else{
+    const songs=await getSongs();
+
+    song=findSong(songs,options.song);
+
+    if(!song){
+      return {content:"Song not found.",flags:64};
+    }
+
+    const available=getAvailableCharts(song);
+
+    if(!available.length){
+      return {
+        content:"No charts available for this song.",
+        flags:64
+      };
+    }
+
+    chart=!options.difficulty
+      ?(
+        available.find(c=>c.difficulty==="MASTER")||
+        available[0]
+      )
+      :available.find(c=>c.difficulty===difficulty);
+
+    if(!chart){
+      return {
+        content:`No ${difficulty} chart found for this song.`,
+        flags:64
+      };
+    }
+
+    difficulty=chart.difficulty;
+    rating=numberValue(
+      chart.constant,
+      numberValue(chart.level,0)
+    );
+
+    nc=chart.nc;
+    title=getChartTitle(song,chart);
+
+    customRows=await getCustomRows();
+    jacket=await getJacketUrl(song,customRows);
+  }
+
+  if(!DIFFICULTIES.includes(difficulty)){
+    difficulty="MASTER";
+  }
+
+  const great=numberValue(options.great,0);
+  const good=numberValue(options.good,0);
+  const bad=numberValue(options.bad,0);
+  const miss=numberValue(options.miss,0);
+
+  const combo=options.combo===undefined
+    ?nc
+    :numberValue(options.combo,-1);
+
+  const speed=options.speed===undefined
+    ?1
+    :numberValue(options.speed,1);
+
+  if(
+    [great,good,bad,miss,combo].some(
+      value=>!Number.isInteger(value)||value<0
+    )
+  ){
+    return {
+      content:"Judgments and combo must be non-negative integers.",
+      flags:64
+    };
+  }
+
+  if(great+good+bad+miss>nc){
+    return {
+      content:"The total judgments cannot exceed NC.",
+      flags:64
+    };
+  }
+
+  if(combo>nc){
+    return {
+      content:"Combo cannot exceed NC.",
+      flags:64
+    };
+  }
+
+  if(speed<0.5||speed>2){
+    return {
+      content:"Speed must be between 0.50 and 2.00.",
+      flags:64
+    };
+  }
+
+  const perfect=nc-great-good-bad-miss;
+
+  const chartWeight=2.3335e-17*Math.pow(rating,13.06);
+
+  const chartRating=rating*Math.pow(
+    Math.exp(1.69852*(Math.pow(speed,1.77)-1))*
+    (
+      difficulty==="APPEND"
+        ?1+Math.pow((39-rating)/13,2)
+        :1
+    ),
+    1/13.01
+  );
+
+  const arc=calculateArc(
+    rating,perfect,great,good,bad,miss,nc
+  );
+
+  const aim=calculateAim(combo,nc);
+  const skill=calculateSkill(rating,great,combo,miss,nc);
+
+  const pp=chartWeight*(arc*aim*skill);
+  const ranked=3*perfect+2*great+good;
+
+  const result=perfect===nc
+    ?"ALL PERFECT"
+    :good===0&&bad===0&&miss===0
+      ?"FULL COMBO"
+      :miss>13
+        ?"FAILED"
+        :"SHOW CLEAR";
+
+  const lines=[];
+
+  if(speed!==1){
+    lines.push(`**Speed** • \`${speed.toFixed(2)}\``,"");
+  }
+
+  lines.push(`**Constant** • \`${rating}\``);
+  lines.push(`**Constant Value** • \`${chartRating.toFixed(2)}\``);
+  lines.push(`**Chart Weight** • \`${chartWeight.toFixed(1)}pp\``);
+
+  lines.push("");
+  lines.push(`# PP • ${pp.toFixed(2)}`);
+  lines.push(`## ${result}`);
+  lines.push(`### Combo • ${combo}`);
+
+  lines.push(`> Perfect • ${perfect}`);
+  lines.push(`> Great • ${great}`);
+  lines.push(`> Good • ${good}`);
+  lines.push(`> Bad • ${bad}`);
+  lines.push(`> Miss • ${miss}`);
+
+  lines.push("");
+  lines.push(FENCE);
+  lines.push(`AIM • ${(aim*100).toFixed(1)}%`);
+  lines.push(`ARC • ${(arc*100).toFixed(1)}%`);
+  lines.push(`SKILL • ${(skill*100).toFixed(1)}%`);
+  lines.push(FENCE);
+  lines.push(`Ranked Match • \`${ranked}\``);
+
+  const embed={
+    title,
+    description:lines.join("\n"),
+    color:COLORS[difficulty]||COLORS.MASTER
+  };
+
+  if(jacket){
+    embed.thumbnail={url:jacket};
+  }
+
+  return {embeds:[embed]};
+}
+
+// ---------- PERFORMANCE CALCULATIONS ----------
+
+function calculateArc(rating,perfect,great,good,bad,miss,nc){
+  if(!nc){
+    return 0;
+  }
+
+  try{
+    const grV=-27000/Math.pow(rating,3);
+    const gdV=-21952/Math.pow(rating,3);
+    const brV=-20000/Math.pow(rating,3);
+
+    const grR=great/nc;
+    const gdR=good/nc;
+    const brR=(bad+miss)/nc;
+
+    return Math.max(
+      0,
+      (
+        perfect+
+        nc*grV*Math.pow(grR,0.45)+
+        nc*gdV*Math.pow(gdR,0.35)+
+        nc*brV*Math.pow(brR,0.2)
+      )/nc
+    );
+
+  }catch{
+    return 0;
+  }
+}
+
+function calculateAim(combo,nc){
+  if(!nc){
+    return 0;
+  }
+
+  const ratio=combo/nc;
+
+  return Math.pow(ratio,1.16)*(2-ratio);
+}
+
+function calculateSkill(rating,great,combo,miss,nc){
+  if(great===0){
+    return 1;
+  }
+
+  if(combo===nc){
+    return Math.pow((rating-17.9)/21.2,0.45);
+  }
+
+  if(miss<=13){
+    return Math.pow((rating-21.9)/17.2,0.55);
+  }
+
+  return Math.pow((rating-28.9)/10,0.65);
+}
