@@ -8,7 +8,8 @@
   "keep_vars": true,
   "vars": {
     "CHART_ALLOWED_HOSTS": "cdn.untitledcharts.com",
-    "RENDER_URL": "https://axxia-metadata.onrender.com/render"
+    "RENDER_URL": "https://axxia-metadata.onrender.com/render",
+    "ROOM_CHANNEL_IDS": "1569627745271545988"
   },
   "secrets": {
     "required": ["ADMIN_KEY", "BOT_TOKEN", "RENDER_SECRET", "ROOM_RELAY_SECRET"]
