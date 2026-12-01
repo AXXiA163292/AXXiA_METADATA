@@ -1,4 +1,5 @@
-const VERSION = "XX!-PP-V16";
+
+const VERSION = "XX!-PP-V16.1";
 const APP_ID = "1456950637248905392";
 const PUBLIC_KEY = "4fa37685ee01cc00bc6fa83d6052b3de70471413adc5d97e072adcf836744338";
 const SHEET_ID = "1Fpp_sJbGjuKxUAcWhZOM1YqHJJrUHTWE56lO4dthhak";
@@ -6,7 +7,12 @@ const RAW_SHEET = "custom_metadata_raw";
 const CUSTOM_SHEET = "custom";
 const BASE_URL = "https://axxia163292.axxia163292.workers.dev/";
 
-const DIFFICULTIES = ["APPEND", "MASTER", "EXPERT", "HARD", "NORMAL", "EASY", "GIMMICK"];
+const DIFFICULTIES = [
+  "APPEND", "MASTER", "EXPERT",
+  "HARD", "NORMAL", "EASY", "GIMMICK"
+];
+
+const ROOM_SERVERS = ["EN", "JP", "CN", "KR", "TC"];
 
 const PREFIXES = {
   APPEND: "ap",
@@ -98,33 +104,26 @@ const COMMANDS = [
       }
     ]
   },
-    {
+  {
     name: "rm",
-    description: "Set or update this co-op room",
+    description: "Set the co-op room code and server",
     contexts: [0],
     options: [
       {
         type:3,
         name:"room_code",
         description:"Five digit room code",
+        required:true,
+        min_length:5,
         max_length:5
       },
       {
         type:3,
         name:"server",
-        description:"Game server",
-        choices:[
-          {name:"EN",value:"EN"},
-          {name:"JP",value:"JP"}
-        ]
-      },
-      {
-        type:3,
-        name:"slots",
-        description:"Available slots",
-        choices:["1","2","3","4","F"].map(x=>({
-          name:x,
-          value:x
+        description:"Game server (EN by default)",
+        choices:ROOM_SERVERS.map(server=>({
+          name:server,
+          value:server
         }))
       }
     ]
@@ -267,7 +266,7 @@ function hexToBytes(hex){
 // ---------- REGISTER COMMANDS ----------
 
 async function registerCommands(request){
-    if(request.method==="GET"){
+  if(request.method==="GET"){
     return new Response(`
       <!DOCTYPE html>
       <html>
@@ -279,19 +278,24 @@ async function registerCommands(request){
 
           history.replaceState(null, "", "/register");
 
-          fetch("/register", {
-            method: "POST",
-            headers: {
-              Authorization: "Bearer " + key
-            }
-          }).then(async r => {
+          if (!key) {
             document.getElementById("result").textContent =
-              r.ok
-                ? "Commands successfully registered!"
-                : "Error " + r.status + ": " + await r.text();
-          }).catch(e => {
-            document.getElementById("result").textContent = e.message;
-          });
+              "Registration cancelled.";
+          } else {
+            fetch("/register", {
+              method: "POST",
+              headers: {
+                Authorization: "Bearer " + key
+              }
+            }).then(async r => {
+              document.getElementById("result").textContent =
+                r.ok
+                  ? "Commands successfully registered!"
+                  : "Error " + r.status + ": " + await r.text();
+            }).catch(e => {
+              document.getElementById("result").textContent = e.message;
+            });
+          }
         </script>
       </body>
       </html>
@@ -301,7 +305,8 @@ async function registerCommands(request){
         "Cache-Control":"no-store"
       }
     });
-    }
+  }
+
   if(request.method!=="POST"){
     return new Response("Method not allowed",{status:405});
   }
@@ -1207,7 +1212,6 @@ async function fetchTrusted(url){
 async function fetchLevelInfo(input){
   const parsed=parseSonolusLevelUrl(input);
 
-  // Direct chart data URLs require no metadata request.
   if(!parsed){
     const url=normalizeChartInput(input);
 
@@ -1281,8 +1285,12 @@ async function runChartPreview(interaction,options){
   });
 
   try{
-    if(!globalThis.RENDER_URL||!globalThis.RENDER_SECRET){
-      return await fail("Renderer is not configured.");
+    if(!globalThis.RENDER_URL){
+      return await fail("Missing RENDER_URL in Cloudflare.");
+    }
+
+    if(!globalThis.RENDER_SECRET){
+      return await fail("Missing RENDER_SECRET in Cloudflare.");
     }
 
     let title;
@@ -1420,59 +1428,56 @@ async function runChartPreview(interaction,options){
 
 const ROOM_DEFAULT="coop";
 const ROOM_CODE=/^\d{5}$/;
-const ROOM_SLOTS=/^[1-4F]$/i;
 
 function readRoomName(name){
+  // Also recognize old room names for migration.
   const m=clean(name).match(
-    /^(EN|JP)-(\d{5})(?:_([1-4F]))?$/i
+    /^(EN|JP|CN|KR|TC)(?:-|[\s-]*•[\s-]*)(\d{5})(?:_[1-4F])?$/i
   );
 
   return m?{
     server:m[1].toUpperCase(),
-    code:m[2],
-    slots:m[3]?.toUpperCase()||null
+    code:m[2]
   }:null;
 }
 
-function roomName(code,server="EN",slots=null){
-  return `${server.toLowerCase()}-${code}${slots?"_"+slots.toUpperCase():""}`;
+function roomName(code,server="EN"){
+  return `${server.toLowerCase()}-${code}`;
 }
 
+// %rm 12345     -> en-12345
+// %rm 12345 jp  -> jp-12345
+// %rm 12345 cn  -> cn-12345
+// %rm 12345 kr  -> kr-12345
+// %rm 12345 tc  -> tc-12345
+// %rm anything  -> coop
+// %rm           -> coop
+
 function parseRoomShortcut(content){
-  const match=clean(content).match(/^%rm(?:\s+(.*))?$/is);
+  const match=clean(content).match(
+    /^%rm(?:\s+(.*))?$/is
+  );
 
   if(!match){
     return null;
   }
 
-  const args=clean(match[1]).split(/\s+/).filter(Boolean);
-
-  if(args.length===1&&ROOM_SLOTS.test(args[0])){
-    return {
-      slots:args[0].toUpperCase()
-    };
-  }
+  const args=clean(match[1])
+    .split(/\s+/)
+    .filter(Boolean);
 
   if(
     args.length>=1&&
-    args.length<=3&&
+    args.length<=2&&
     ROOM_CODE.test(args[0])
   ){
-    const result={room_code:args[0]};
-    let valid=true;
+    const server=(args[1]||"EN").toUpperCase();
 
-    for(const arg of args.slice(1)){
-      if(/^(EN|JP)$/i.test(arg)&&!result.server){
-        result.server=arg.toUpperCase();
-      }else if(ROOM_SLOTS.test(arg)&&!result.slots){
-        result.slots=arg.toUpperCase();
-      }else{
-        valid=false;
-      }
-    }
-
-    if(valid){
-      return result;
+    if(ROOM_SERVERS.includes(server)){
+      return {
+        room_code:args[0],
+        server
+      };
     }
   }
 
@@ -1484,49 +1489,22 @@ function nextRoomName(currentName,options){
     return ROOM_DEFAULT;
   }
 
-  const current=readRoomName(currentName);
-
   const code=clean(options.room_code);
-  const server=clean(options.server).toUpperCase();
-  const slots=clean(options.slots).toUpperCase();
+  const server=clean(options.server||"EN").toUpperCase();
 
-  if(code&&!ROOM_CODE.test(code)){
-    throw new Error("Room code must contain exactly five digits.");
-  }
-
-  if(server&&!/^(EN|JP)$/.test(server)){
-    throw new Error("Server must be EN or JP.");
-  }
-
-  if(slots&&!ROOM_SLOTS.test(slots)){
-    throw new Error("Slots must be 1, 2, 3, 4 or F.");
-  }
-
-  if(code){
-    const region=server||"EN";
-
-    return roomName(
-      code,
-      region,
-      slots||(region==="JP"?"4":null)
-    );
-  }
-
-  if(!server&&!slots){
-    return ROOM_DEFAULT;
-  }
-
-  if(!current){
+  if(!ROOM_CODE.test(code)){
     throw new Error(
-      "No active room. Set a five-digit room code first."
+      "Room code must contain exactly five digits."
     );
   }
 
-  return roomName(
-    current.code,
-    server||current.server,
-    slots||current.slots
-  );
+  if(!ROOM_SERVERS.includes(server)){
+    throw new Error(
+      "Server must be EN, JP, CN, KR or TC."
+    );
+  }
+
+  return roomName(code,server);
 }
 
 // ---------- DISCORD CHANNEL API ----------
@@ -1642,7 +1620,10 @@ async function runRoomSlash(interaction,options){
     const result=await renameRoom(
       interaction.channel_id||interaction.channel?.id,
       interaction.guild_id,
-      options
+      {
+        room_code:options.room_code,
+        server:options.server||"EN"
+      }
     );
 
     content=`Room ${result.changed?"renamed to":"already named"} **${result.name}**.`;
