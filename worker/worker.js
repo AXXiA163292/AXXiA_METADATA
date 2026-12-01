@@ -1,5 +1,5 @@
 
-const VERSION = "XX!-PP-V16.1";
+const VERSION = "XX!-PP-V16.2";
 const APP_ID = "1456950637248905392";
 const PUBLIC_KEY = "4fa37685ee01cc00bc6fa83d6052b3de70471413adc5d97e072adcf836744338";
 const SHEET_ID = "1Fpp_sJbGjuKxUAcWhZOM1YqHJJrUHTWE56lO4dthhak";
@@ -13,6 +13,7 @@ const DIFFICULTIES = [
 ];
 
 const ROOM_SERVERS = ["EN", "JP", "CN", "KR", "TC"];
+const RANKING_URL = "https://xx-multiplayer.axxia163292.workers.dev";
 
 const PREFIXES = {
   APPEND: "ap",
@@ -102,6 +103,23 @@ const COMMANDS = [
         required:false,
         autocomplete:true
       }
+    ]
+  },
+  {
+    name: "ranked",
+    description: "View the seasonal !NDEX leaderboard",
+    options: [
+      {type:4,name:"page",description:"Leaderboard page",min_value:1},
+      {type:3,name:"season",description:"Season e.g. 2027-WINTER",max_length:20}
+    ]
+  },
+  {
+    name: "top_performance",
+    description: "View the best individual ranked performances",
+    options: [
+      {type:3,name:"handle",description:"Optional Sonolus handle",max_length:20},
+      {type:4,name:"page",description:"Leaderboard page",min_value:1},
+      {type:3,name:"season",description:"Season e.g. 2027-WINTER",max_length:20}
     ]
   },
   {
@@ -448,6 +466,11 @@ async function handleCommand(interaction,event){
     (interaction.data.options||[]).map(x=>[x.name,x.value])
   );
 
+  if(name==="ranked"||name==="top_performance"){
+    event.waitUntil(runRankingCommand(interaction,options));
+    return json({type:5});
+  }
+
   if(name==="chart_preview"){
     event.waitUntil(runChartPreview(interaction,options));
     return json({type:5});
@@ -471,6 +494,33 @@ async function handleCommand(interaction,event){
   }
 
   return json({type:4,data:result});
+}
+
+// ---------- SEASONAL RANKING ----------
+
+function rankingText(value,limit=80){
+  return clean(value).replace(/[\r\n]+/g," ").replace(/([\\`*_~|>])/g,"\\$1").slice(0,limit);
+}
+
+async function runRankingCommand(interaction,options){
+  const hook=`https://discord.com/api/v10/webhooks/${APP_ID}/${interaction.token}/messages/@original`;
+  try{
+    const top=interaction.data.name==="top_performance";
+    const url=new URL(top?"/api/top-performance":"/api/ranked",RANKING_URL);
+    url.searchParams.set("page",String(options.page||1));
+    if(options.season) url.searchParams.set("season",clean(options.season));
+    if(top&&options.handle) url.searchParams.set("handle",clean(options.handle).replace(/^#/,""));
+    const response=await fetch(url,{signal:AbortSignal.timeout(12000)});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.message||"Ranking unavailable.");
+    const lines=top?data.performances.map(p=>`${Number(p.pp).toFixed(1)}pp ${rankingText(p.name||p.handle,35)} ${rankingText(p.title,65)} ${Number(p.rating).toFixed(2)} ${p.grade}`):data.players.map(p=>`**#${p.rank} · ${Math.trunc(p.index)}** — ${rankingText(p.name||p.handle,40)} #${p.handle} · ${p.plays} plays · ${p.wins}W ${p.losses}L`);
+    const description=[];
+    let size=0;
+    for(const line of lines){if(size+line.length+1>3950)break;description.push(line);size+=line.length+1;}
+    await fetch(hook,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({embeds:[{title:top?"XX! · TOP PERFORMANCE":"XX! · !NDEX",description:description.join("\n")||"No ranked performances this season.",color:SONG_INFO_COLOR,footer:{text:`${data.season.label} · Ends ${data.season.endDate} UTC · Page ${data.page}/${data.pageCount} · DIAMOND & MASTER`}}],allowed_mentions:{parse:[]}})});
+  }catch(error){
+    await fetch(hook,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({content:"Ranking error: "+String(error.message||error).slice(0,1500),allowed_mentions:{parse:[]}})});
+  }
 }
 
 // ---------- GOOGLE SHEETS ----------
@@ -1808,8 +1858,6 @@ async function handlePerformancePoints(options){
 
   const perfect=nc-great-good-bad-miss;
 
-  const chartWeight=2.3335e-17*Math.pow(rating,13.06);
-
   const chartRating=rating*Math.pow(
     Math.exp(1.69852*(Math.pow(speed,1.77)-1))*
     (
@@ -1819,6 +1867,8 @@ async function handlePerformancePoints(options){
     ),
     1/13.01
   );
+
+  const chartWeight=2.3335e-17*Math.pow(chartRating,13.06);
 
   const arc=calculateArc(
     rating,perfect,great,good,bad,miss,nc
