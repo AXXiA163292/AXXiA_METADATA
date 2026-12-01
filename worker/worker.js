@@ -98,21 +98,21 @@ const COMMANDS = [
       }
     ]
   },
-  {
+    {
     name: "rm",
-    description: "Set, update, fill or reset this co-op room",
+    description: "Set or update this co-op room",
     contexts: [0],
     options: [
       {
         type:3,
         name:"room_code",
-        description:"Five digit room code (e.g. 01234); omit to update slots",
+        description:"Five digit room code",
         max_length:5
       },
       {
         type:3,
         name:"server",
-        description:"Server (EN by default for a new code)",
+        description:"Game server",
         choices:[
           {name:"EN",value:"EN"},
           {name:"JP",value:"JP"}
@@ -121,16 +121,11 @@ const COMMANDS = [
       {
         type:3,
         name:"slots",
-        description:"Available slots, or F for full",
+        description:"Available slots",
         choices:["1","2","3","4","F"].map(x=>({
           name:x,
           value:x
         }))
-      },
-      {
-        type:5,
-        name:"reset",
-        description:"Reset the channel name to coop"
       }
     ]
   }
