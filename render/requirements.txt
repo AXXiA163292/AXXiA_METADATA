@@ -3,3 +3,4 @@ gunicorn
 requests
 rg-converters>=3.0
 git+https://github.com/Sbotga/pjsekai-scores
+discord.py>=2.4,<3
