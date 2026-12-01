@@ -272,6 +272,41 @@ function hexToBytes(hex){
 // ---------- REGISTER COMMANDS ----------
 
 async function registerCommands(request){
+    if(request.method==="GET"){
+    return new Response(`
+      <!DOCTYPE html>
+      <html>
+      <body style="background:#111;color:white;font-family:Arial;padding:30px">
+        <pre id="result">Registering commands...</pre>
+        <script>
+          const key = decodeURIComponent(location.hash.slice(1))
+            || prompt("Enter ADMIN_KEY");
+
+          history.replaceState(null, "", "/register");
+
+          fetch("/register", {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + key
+            }
+          }).then(async r => {
+            document.getElementById("result").textContent =
+              r.ok
+                ? "Commands successfully registered!"
+                : "Error " + r.status + ": " + await r.text();
+          }).catch(e => {
+            document.getElementById("result").textContent = e.message;
+          });
+        </script>
+      </body>
+      </html>
+    `,{
+      headers:{
+        "Content-Type":"text/html;charset=UTF-8",
+        "Cache-Control":"no-store"
+      }
+    });
+    }
   if(request.method!=="POST"){
     return new Response("Method not allowed",{status:405});
   }
