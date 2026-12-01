@@ -1424,7 +1424,7 @@ const ROOM_SLOTS=/^[1-4F]$/i;
 
 function readRoomName(name){
   const m=clean(name).match(
-    /^(EN|JP)[\s-]*•[\s-]*(\d{5})(?:[_-]([1-4F]))?$/i
+    /^(EN|JP)-(\d{5})(?:_([1-4F]))?$/i
   );
 
   return m?{
@@ -1435,17 +1435,8 @@ function readRoomName(name){
 }
 
 function roomName(code,server="EN",slots=null){
-  return `${server.toUpperCase()} • ${code}${slots?"_"+slots.toUpperCase():""}`;
+  return `${server.toLowerCase()}-${code}${slots?"_"+slots.toUpperCase():""}`;
 }
-
-// Examples:
-// %rm 12345       -> EN • 12345
-// %rm 12345 jp    -> JP • 12345_4
-// %rm 12345 jp 2  -> JP • 12345_2
-// %rm 3           -> Update slots to 3
-// %rm f           -> Update slots to F
-// %rm anything    -> coop
-// %rm             -> coop
 
 function parseRoomShortcut(content){
   const match=clean(content).match(/^%rm(?:\s+(.*))?$/is);
