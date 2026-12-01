@@ -1,8 +1,16 @@
- 
 {
   "name": "axxia163292",
   "main": "worker.js",
   "compatibility_date": "2025-01-01",
-  "triggers": { "crons": ["*/10 * * * *"] },
-  "keep_vars": true
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
+  "keep_vars": true,
+  "vars": {
+    "CHART_ALLOWED_HOSTS": "cdn.untitledcharts.com",
+    "RENDER_URL": "https://axxia-metadata.onrender.com/render"
+  },
+  "secrets": {
+    "required": ["ADMIN_KEY", "BOT_TOKEN", "RENDER_SECRET", "ROOM_RELAY_SECRET"]
+  }
 }
