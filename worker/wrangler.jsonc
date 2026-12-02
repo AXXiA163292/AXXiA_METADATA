@@ -2,6 +2,9 @@
   "name": "axxia163292",
   "main": "worker.js",
   "compatibility_date": "2025-01-01",
+  "compatibility_flags": [
+    "global_fetch_strictly_public"
+  ],
   "triggers": {
     "crons": ["*/10 * * * *"]
   },
