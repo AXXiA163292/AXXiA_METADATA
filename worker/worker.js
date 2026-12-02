@@ -218,6 +218,10 @@ async function handleRequest(request,event){
       return await handleCommand(interaction,event);
     }
 
+    if(interaction.type===3){
+      return await handleRankingComponent(interaction,event);
+    }
+
     return json({
       type:4,
       data:{
