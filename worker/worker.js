@@ -113,12 +113,11 @@ const COMMANDS = [
       {type:3,name:"season",description:"Season e.g. 2027-WINTER",max_length:20}
     ]
   },
-  {
+    {
     name: "top_performance",
     description: "View the best individual ranked performances",
     options: [
       {type:3,name:"handle",description:"Optional Sonolus handle",max_length:20},
-      {type:4,name:"page",description:"Leaderboard page",min_value:1},
       {type:3,name:"season",description:"Season e.g. 2027-WINTER",max_length:20}
     ]
   },
