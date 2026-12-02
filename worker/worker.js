@@ -542,6 +542,22 @@ async function handleRankingComponent(interaction,event){
 async function runRankingCommand(interaction,options,topOverride=false){
   const hook=`https://discord.com/api/v10/webhooks/${APP_ID}/${interaction.token}/messages/@original`;
 
+  const updateMessage=async payload=>{
+    const response=await fetch(hook,{
+      method:"PATCH",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(payload),
+      signal:AbortSignal.timeout(10000)
+    });
+
+    if(!response.ok){
+      const body=await response.text();
+      throw new Error(`Discord response update failed (${response.status}): ${body.slice(0,300)}`);
+    }
+
+    return response;
+  };
+
   try{
     const top=topOverride||interaction.data?.name==="top_performance";
     const page=Math.max(1,Math.min(10000,Math.trunc(Number(options.page)||1)));
@@ -577,14 +593,10 @@ async function runRankingCommand(interaction,options,topOverride=false){
       const body=raw.replace(/\s+/g," ").trim().slice(0,240);
 
       if(/\berror code:\s*1042\b/i.test(raw)){
-        throw new Error(
-          "Cloudflare error 1042. The bot Worker cannot fetch the multiplayer Worker. Check global_fetch_strictly_public and confirm the multiplayer Worker has its workers.dev URL enabled."
-        );
+        throw new Error("Cloudflare error 1042. The bot Worker cannot fetch the multiplayer Worker. Check global_fetch_strictly_public and confirm the multiplayer Worker has its workers.dev URL enabled.");
       }
 
-      throw new Error(
-        `Ranking API returned a non-JSON response (HTTP ${response.status}): ${body||"empty response"}`
-      );
+      throw new Error(`Ranking API returned a non-JSON response (HTTP ${response.status}): ${body||"empty response"}`);
     }
 
     if(!response.ok){
@@ -651,41 +663,34 @@ async function runRankingCommand(interaction,options,topOverride=false){
       "DIAMOND & MASTER"
     ].filter(Boolean).join(" · ");
 
-    const edit=await fetch(hook,{
-      method:"PATCH",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({
-        embeds:[
-          {
-            title:top?"XX! · TOP PERFORMANCE":"XX! · !NDEX",
-            description:description.join("\n")||"No ranked performances this season.",
-            color:SONG_INFO_COLOR,
-            footer:{text:footer}
-          }
-        ],
-        components,
-        allowed_mentions:{parse:[]}
-      })
+    await updateMessage({
+      content:"",
+      embeds:[
+        {
+          title:top?"XX! · TOP PERFORMANCE":"XX! · !NDEX",
+          description:description.join("\n")||"No ranked performances this season.",
+          color:SONG_INFO_COLOR,
+          footer:{text:footer}
+        }
+      ],
+      components,
+      allowed_mentions:{parse:[]}
     });
 
-    if(!edit.ok){
-      console.error("Ranking message update failed:",edit.status,await edit.text());
-    }
-
   }catch(error){
-    const edit=await fetch(hook,{
-      method:"PATCH",
-      headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({
-        content:"Ranking error: "+String(error.message||error).slice(0,1500),
+    const message="Ranking error: "+String(error?.message||error).slice(0,1500);
+
+    console.error("Ranking command failed:",error);
+
+    try{
+      await updateMessage({
+        content:message,
         embeds:[],
         components:[],
         allowed_mentions:{parse:[]}
-      })
-    });
-
-    if(!edit.ok){
-      console.error("Ranking error message update failed:",edit.status,await edit.text());
+      });
+    }catch(updateError){
+      console.error("Could not send ranking error to Discord:",updateError);
     }
   }
 }
