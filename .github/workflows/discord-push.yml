@@ -18,13 +18,13 @@ jobs:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
           REPO: ${{ github.event.repository.name }}
           REPO_URL: ${{ github.event.repository.html_url }}
-          EVENT_FILE: ${{ github.event_path }}
         run: |
-          COMMITS=$(jq -r '[.commits[] | "[`"+(.id[0:7])+"`]("+.url+") "+(.message|split("\n")[0])+" • "+(.author.name // "Unknown")] | join("\n")' "$EVENT_FILE")
+          test -n "$WEBHOOK" || { echo "DISCORD_WEBHOOK_URL secret is missing"; exit 1; }
+          test -f "$GITHUB_EVENT_PATH" || { echo "GitHub event file is missing"; exit 1; }
 
-          if [ -z "$COMMITS" ]; then
-            COMMITS="No commit details available."
-          fi
+          COMMITS=$(jq -r '[.commits[] | "[`"+(.id[0:7])+"`]("+.url+") "+(.message|split("\n")[0])+" • "+(.author.name // "Unknown")] | join("\n")' "$GITHUB_EVENT_PATH")
+
+          [ -n "$COMMITS" ] || COMMITS="No commit details available."
 
           jq -n \
             --arg title "$REPO" \
