@@ -1,0 +1,46 @@
+
+name: Discord Push Notifications
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send commit notification
+        if: github.event_name == 'push'
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          REPO: ${{ github.event.repository.name }}
+          REPO_URL: ${{ github.event.repository.html_url }}
+          EVENT_FILE: ${{ github.event_path }}
+        run: |
+          COMMITS=$(jq -r '[.commits[] | "[`"+(.id[0:7])+"`]("+.url+") "+(.message|split("\n")[0])+" • "+(.author.name // "Unknown")] | join("\n")' "$EVENT_FILE")
+
+          if [ -z "$COMMITS" ]; then
+            COMMITS="No commit details available."
+          fi
+
+          jq -n \
+            --arg title "$REPO" \
+            --arg url "$REPO_URL" \
+            --arg description "$COMMITS" \
+            '{
+              embeds: [{
+                title: $title,
+                url: $url,
+                description: $description,
+                color: 5793266
+              }]
+            }' > payload.json
+
+          curl --fail-with-body --silent --show-error \
+            -H "Content-Type: application/json" \
+            -X POST \
+            -d @payload.json \
+            "$WEBHOOK"
