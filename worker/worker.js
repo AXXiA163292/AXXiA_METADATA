@@ -657,11 +657,10 @@ async function runRankingCommand(interaction,options,topOverride=false){
     ]:[];
 
     const footer=[
-      data.season?.label||season||"Current season",
-      data.season?.endDate?`Ends ${data.season.endDate} UTC`:null,
-      `Page ${currentPage}/${pageCount}`,
-      "DIAMOND & MASTER"
-    ].filter(Boolean).join(" · ");
+  data.season?.label||season||"Current season",
+  data.season?.startsAt&&data.season?.endDate?`${new Date(data.season.startsAt).toLocaleDateString("en-GB",{timeZone:"UTC"})} - ${new Date(data.season.endDate+"T00:00:00Z").toLocaleDateString("en-GB",{timeZone:"UTC"})} UTC`:null,
+  `Page ${currentPage}/${pageCount}`
+].filter(Boolean).join(" · ");
 
     await updateMessage({
       content:"",
