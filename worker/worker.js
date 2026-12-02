@@ -1,4 +1,3 @@
-
 const VERSION = "XX!-PP-V16.2";
 const APP_ID = "1456950637248905392";
 const PUBLIC_KEY = "4fa37685ee01cc00bc6fa83d6052b3de70471413adc5d97e072adcf836744338";
@@ -634,7 +633,7 @@ async function runRankingCommand(interaction,options,topOverride=false){
     const buttonSeason=season||"current";
     const buttonHandle=top&&/^\d{1,20}$/.test(handle)?handle:"all";
 
-    const components=top?[
+        const components=top&&pageCount>1?[
       {
         type:1,
         components:[
@@ -642,14 +641,14 @@ async function runRankingCommand(interaction,options,topOverride=false){
             type:2,
             style:2,
             label:"Previous",
-            custom_id:`xx-top:${Math.max(1,currentPage-1)}:${buttonSeason}:${buttonHandle}`,
+            custom_id:`xx-top:${currentPage-1}:${buttonSeason}:${buttonHandle}`,
             disabled:currentPage<=1
           },
           {
             type:2,
             style:1,
             label:"Next",
-            custom_id:`xx-top:${Math.min(pageCount,currentPage+1)}:${buttonSeason}:${buttonHandle}`,
+            custom_id:`xx-top:${currentPage+1}:${buttonSeason}:${buttonHandle}`,
             disabled:currentPage>=pageCount
           }
         ]
