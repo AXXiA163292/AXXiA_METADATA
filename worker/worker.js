@@ -505,24 +505,188 @@ function rankingText(value,limit=80){
   return clean(value).replace(/[\r\n]+/g," ").replace(/([\\`*_~|>])/g,"\\$1").slice(0,limit);
 }
 
-async function runRankingCommand(interaction,options){
+async function handleRankingComponent(interaction,event){
+  const match=String(interaction.data?.custom_id||"").match(
+    /^xx-top:(\d{1,5}):(current|\d{4}-(?:WINTER|SPRING|SUMMER|AUTUMN)):(all|\d{1,20})$/
+  );
+
+  if(!match){
+    return json({
+      type:4,
+      data:{
+        content:"This ranking button is invalid or expired.",
+        flags:64
+      }
+    });
+  }
+
+  const page=Math.max(1,Math.min(10000,Number(match[1])||1));
+  const season=match[2]==="current"?undefined:match[2];
+  const handle=match[3]==="all"?undefined:match[3];
+
+  event.waitUntil(
+    runRankingCommand(
+      interaction,
+      {
+        page,
+        ...(season?{season}:{}),
+        ...(handle?{handle}:{})
+      },
+      true
+    )
+  );
+
+  return json({type:6});
+}
+
+async function runRankingCommand(interaction,options,topOverride=false){
   const hook=`https://discord.com/api/v10/webhooks/${APP_ID}/${interaction.token}/messages/@original`;
+
   try{
-    const top=interaction.data.name==="top_performance";
-    const url=new URL(top?"/api/top-performance":"/api/ranked",RANKING_URL);
-    url.searchParams.set("page",String(options.page||1));
-    if(options.season) url.searchParams.set("season",clean(options.season));
-    if(top&&options.handle) url.searchParams.set("handle",clean(options.handle).replace(/^#/,""));
-    const response=await fetch(url,{signal:AbortSignal.timeout(12000)});
-    const data=await response.json();
-    if(!response.ok) throw new Error(data.message||"Ranking unavailable.");
-    const lines=top?data.performances.map(p=>`${Number(p.pp).toFixed(1)}pp ${rankingText(p.name||p.handle,35)} ${rankingText(p.title,65)} ${Number(p.rating).toFixed(2)} ${p.grade}`):data.players.map(p=>`**#${p.rank} · ${Math.trunc(p.index)}** — ${rankingText(p.name||p.handle,40)} #${p.handle} · ${p.plays} plays · ${p.wins}W ${p.losses}L`);
+    const top=topOverride||interaction.data?.name==="top_performance";
+    const page=Math.max(1,Math.min(10000,Math.trunc(Number(options.page)||1)));
+    const season=clean(options.season||"").toUpperCase();
+    const handle=clean(options.handle||"").replace(/^#/,"");
+
+    const url=new URL(
+      top?"/api/top-performance":"/api/ranked",
+      RANKING_URL
+    );
+
+    url.searchParams.set("page",String(page));
+
+    if(season){
+      url.searchParams.set("season",season);
+    }
+
+    if(top&&handle){
+      url.searchParams.set("handle",handle);
+    }
+
+    const response=await fetch(url,{
+      headers:{Accept:"application/json"},
+      signal:AbortSignal.timeout(12000)
+    });
+
+    const raw=await response.text();
+    let data;
+
+    try{
+      data=raw?JSON.parse(raw):{};
+    }catch{
+      const body=raw.replace(/\s+/g," ").trim().slice(0,240);
+
+      if(/\berror code:\s*1042\b/i.test(raw)){
+        throw new Error(
+          "Cloudflare error 1042. The bot Worker cannot fetch the multiplayer Worker. Check global_fetch_strictly_public and confirm the multiplayer Worker has its workers.dev URL enabled."
+        );
+      }
+
+      throw new Error(
+        `Ranking API returned a non-JSON response (HTTP ${response.status}): ${body||"empty response"}`
+      );
+    }
+
+    if(!response.ok){
+      throw new Error(
+        data.detail||
+        data.message||
+        data.title||
+        data.error_name||
+        `Ranking API HTTP ${response.status}.`
+      );
+    }
+
+    const records=top?data.performances:data.players;
+
+    if(!Array.isArray(records)){
+      throw new Error("The ranking API returned an unexpected response.");
+    }
+
+    const lines=top
+      ?records.map(p=>`#${p.rank} · ${Number(p.pp).toFixed(1)}pp ${rankingText(p.name||p.handle,35)} ${rankingText(p.title,65)} ${Number(p.rating).toFixed(2)} ${p.grade}`)
+      :records.map(p=>`**#${p.rank} · ${Math.trunc(p.index)}** — ${rankingText(p.name||p.handle,40)} #${p.handle} · ${p.plays} plays · ${p.wins}W ${p.losses}L`);
+
     const description=[];
     let size=0;
-    for(const line of lines){if(size+line.length+1>3950)break;description.push(line);size+=line.length+1;}
-    await fetch(hook,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({embeds:[{title:top?"XX! · TOP PERFORMANCE":"XX! · !NDEX",description:description.join("\n")||"No ranked performances this season.",color:SONG_INFO_COLOR,footer:{text:`${data.season.label} · Ends ${data.season.endDate} UTC · Page ${data.page}/${data.pageCount} · DIAMOND & MASTER`}}],allowed_mentions:{parse:[]}})});
+
+    for(const line of lines){
+      if(size+line.length+1>3950)break;
+      description.push(line);
+      size+=line.length+1;
+    }
+
+    const pageCount=Math.max(1,Math.trunc(Number(data.pageCount)||1));
+    const currentPage=Math.max(1,Math.min(pageCount,Math.trunc(Number(data.page)||page)));
+
+    const buttonSeason=season||"current";
+    const buttonHandle=top&&/^\d{1,20}$/.test(handle)?handle:"all";
+
+    const components=top?[
+      {
+        type:1,
+        components:[
+          {
+            type:2,
+            style:2,
+            label:"Previous",
+            custom_id:`xx-top:${Math.max(1,currentPage-1)}:${buttonSeason}:${buttonHandle}`,
+            disabled:currentPage<=1
+          },
+          {
+            type:2,
+            style:1,
+            label:"Next",
+            custom_id:`xx-top:${Math.min(pageCount,currentPage+1)}:${buttonSeason}:${buttonHandle}`,
+            disabled:currentPage>=pageCount
+          }
+        ]
+      }
+    ]:[];
+
+    const footer=[
+      data.season?.label||season||"Current season",
+      data.season?.endDate?`Ends ${data.season.endDate} UTC`:null,
+      `Page ${currentPage}/${pageCount}`,
+      "DIAMOND & MASTER"
+    ].filter(Boolean).join(" · ");
+
+    const edit=await fetch(hook,{
+      method:"PATCH",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        embeds:[
+          {
+            title:top?"XX! · TOP PERFORMANCE":"XX! · !NDEX",
+            description:description.join("\n")||"No ranked performances this season.",
+            color:SONG_INFO_COLOR,
+            footer:{text:footer}
+          }
+        ],
+        components,
+        allowed_mentions:{parse:[]}
+      })
+    });
+
+    if(!edit.ok){
+      console.error("Ranking message update failed:",edit.status,await edit.text());
+    }
+
   }catch(error){
-    await fetch(hook,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({content:"Ranking error: "+String(error.message||error).slice(0,1500),allowed_mentions:{parse:[]}})});
+    const edit=await fetch(hook,{
+      method:"PATCH",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        content:"Ranking error: "+String(error.message||error).slice(0,1500),
+        embeds:[],
+        components:[],
+        allowed_mentions:{parse:[]}
+      })
+    });
+
+    if(!edit.ok){
+      console.error("Ranking error message update failed:",edit.status,await edit.text());
+    }
   }
 }
 
