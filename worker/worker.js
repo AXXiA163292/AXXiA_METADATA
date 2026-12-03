@@ -628,8 +628,8 @@ async function runRankingCommand(interaction,options,topOverride=false){
     }
 
             const lines=top
-      ?records.map(p=>`${p.rank} • ${Number(p.pp).toFixed(1)}pp • ${rankingText(p.title,65)} ${p.grade} | ${Number(p.rating).toFixed(p.appendApplied?2:1)} · ${rankingText(p.author||"Unknown",40)}`)
-      :records.map(p=>`**#${p.rank} · ${Math.trunc(p.index)}** • ${rankingText(p.name||p.handle,40)} #${p.handle} · ${p.plays} plays · ${p.wins}W ${p.losses}L`);
+  ?records.map(p=>`${p.rank} • ${Number(p.pp).toFixed(1)}pp • ${rankingText(p.title,65)} ${p.grade} | ${Number(p.rating).toFixed(p.appendApplied?2:1)} · ${rankingText(p.name||p.handle,40)}`)
+  :records.map(p=>`**#${p.rank} · ${Math.trunc(p.index)}** • ${rankingText(p.name||p.handle,40)} #${p.handle} · ${p.plays} plays · ${p.wins}W ${p.losses}L`);
 
     const description=[];
     let size=0;
