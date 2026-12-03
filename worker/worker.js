@@ -627,8 +627,8 @@ async function runRankingCommand(interaction,options,topOverride=false){
       throw new Error("The ranking API returned an unexpected response.");
     }
 
-        const lines=top
-      ?records.map(p=>`${p.rank} • ${Number(p.pp).toFixed(1)}pp • ${rankingText(p.title,65)} ${p.grade==="AP"?"ALL PERFECT":p.grade==="FC"?"FULL COMBO":p.grade==="P"?"PASS":p.grade==="F"?"FAILED":p.grade} | ${Number(p.rating).toFixed(p.appendApplied?2:1)}`)
+            const lines=top
+      ?records.map(p=>`${p.rank} • ${Number(p.pp).toFixed(1)}pp • ${rankingText(p.title,65)} ${p.grade} | ${Number(p.rating).toFixed(p.appendApplied?2:1)} · ${rankingText(p.author||"Unknown",40)}`)
       :records.map(p=>`**#${p.rank} · ${Math.trunc(p.index)}** • ${rankingText(p.name||p.handle,40)} #${p.handle} · ${p.plays} plays · ${p.wins}W ${p.losses}L`);
 
     const description=[];
@@ -678,7 +678,7 @@ async function runRankingCommand(interaction,options,topOverride=false){
       content:"",
       embeds:[
         {
-          title:top?"XX! · TOP PERFORMANCE":"XX! · !NDEX",
+          title:top?"XX! · TOP PERFORMANCES":"XX! · !NDEX",
           description:description.join("\n")||"No ranked performances this season.",
           color:SONG_INFO_COLOR,
           footer:{text:footer}
