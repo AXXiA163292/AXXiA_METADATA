@@ -789,7 +789,7 @@ async function runBestPerformancesCommand(interaction,options){
       content:"",
       embeds:[
         {
-          title:"XX! · BEST 39",
+          title:"XX! · !NDEX",
           description:description.slice(0,4000)||"No ranked performances found.",
           color:SONG_INFO_COLOR,
           footer:{
