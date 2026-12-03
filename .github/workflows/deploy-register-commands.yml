@@ -1,0 +1,43 @@
+name: Deploy Worker and Update Discord Commands
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'worker/**'
+      - '.github/workflows/deploy-register-commands.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: metadata-worker-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-register:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy Cloudflare Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: deploy
+
+      - name: Register Discord commands
+        env:
+          ADMIN_KEY: ${{ secrets.ADMIN_KEY }}
+          WORKER_URL: https://axxia163292.axxia163292.workers.dev
+        run: |
+          set -euo pipefail
+          test -n "$ADMIN_KEY"
+          response=$(curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --max-time 60 -X POST -H "Authorization: Bearer $ADMIN_KEY" "$WORKER_URL/register")
+          printf '%s\n' "$response" | jq -e 'type == "array"' >/dev/null
+          echo "Discord commands successfully registered."
