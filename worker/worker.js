@@ -104,17 +104,25 @@ const COMMANDS = [
       }
     ]
   },
-  {
-    name: "ranked",
+    {
+    name: "xx_leaderboard",
     description: "View the seasonal !NDEX leaderboard",
     options: [
       {type:4,name:"page",description:"Leaderboard page",min_value:1},
       {type:3,name:"season",description:"Season e.g. 2027-WINTER",max_length:20}
     ]
   },
-    {
-    name: "top_performance",
+  {
+    name: "xx_top",
     description: "View the best individual ranked performances",
+    options: [
+      {type:3,name:"handle",description:"Optional Sonolus handle",max_length:20},
+      {type:3,name:"season",description:"Season e.g. 2027-WINTER",max_length:20}
+    ]
+  },
+  {
+    name: "xx_b39",
+    description: "View a player's best 39 ranked performances",
     options: [
       {type:3,name:"handle",description:"Optional Sonolus handle",max_length:20},
       {type:3,name:"season",description:"Season e.g. 2027-WINTER",max_length:20}
@@ -468,8 +476,13 @@ async function handleCommand(interaction,event){
     (interaction.data.options||[]).map(x=>[x.name,x.value])
   );
 
-  if(name==="ranked"||name==="top_performance"){
+    if(name==="xx_leaderboard"||name==="xx_top"){
     event.waitUntil(runRankingCommand(interaction,options));
+    return json({type:5});
+  }
+
+  if(name==="xx_b39"){
+    event.waitUntil(runBestPerformancesCommand(interaction,options));
     return json({type:5});
   }
 
@@ -558,7 +571,7 @@ async function runRankingCommand(interaction,options,topOverride=false){
   };
 
   try{
-    const top=topOverride||interaction.data?.name==="top_performance";
+    const top=topOverride||interaction.data?.name==="xx_top";
     const page=Math.max(1,Math.min(10000,Math.trunc(Number(options.page)||1)));
     const season=clean(options.season||"").toUpperCase();
     const handle=clean(options.handle||"").replace(/^#/,"");
@@ -614,8 +627,8 @@ async function runRankingCommand(interaction,options,topOverride=false){
       throw new Error("The ranking API returned an unexpected response.");
     }
 
-    const lines=top
-      ?records.map(p=>`#${p.rank} • ${Number(p.pp).toFixed(1)}pp • ${rankingText(p.title,65)} ${p.grade} | ${Number(p.rating).toFixed(p.appendApplied?2:1)} · ${rankingText(p.name||p.handle,35)}`)
+        const lines=top
+      ?records.map(p=>`${p.rank} • ${Number(p.pp).toFixed(1)}pp • ${rankingText(p.title,65)} ${p.grade==="AP"?"ALL PERFECT":p.grade==="FC"?"FULL COMBO":p.grade==="P"?"PASS":p.grade==="F"?"FAILED":p.grade} | ${Number(p.rating).toFixed(p.appendApplied?2:1)}`)
       :records.map(p=>`**#${p.rank} · ${Math.trunc(p.index)}** • ${rankingText(p.name||p.handle,40)} #${p.handle} · ${p.plays} plays · ${p.wins}W ${p.losses}L`);
 
     const description=[];
@@ -689,6 +702,119 @@ async function runRankingCommand(interaction,options,topOverride=false){
       });
     }catch(updateError){
       console.error("Could not send ranking error to Discord:",updateError);
+    }
+  }
+}
+
+async function runBestPerformancesCommand(interaction,options){
+  const hook=`https://discord.com/api/v10/webhooks/${APP_ID}/${interaction.token}/messages/@original`;
+
+  const updateMessage=async payload=>{
+    const response=await fetch(hook,{
+      method:"PATCH",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(payload),
+      signal:AbortSignal.timeout(10000)
+    });
+
+    if(!response.ok){
+      const body=await response.text();
+      throw new Error(`Discord response update failed (${response.status}): ${body.slice(0,300)}`);
+    }
+
+    return response;
+  };
+
+  try{
+    const handle=clean(options.handle||"").replace(/^#/,"");
+    const season=clean(options.season||"").toUpperCase();
+    const discordId=interaction.member?.user?.id||interaction.user?.id||"";
+
+    if(handle&&!/^\d+$/.test(handle)){
+      throw new Error("Invalid Sonolus handle.");
+    }
+
+    const url=new URL("/api/best-performances",RANKING_URL);
+
+    if(handle){
+      url.searchParams.set("handle",handle);
+    }else if(discordId){
+      url.searchParams.set("discordId",discordId);
+    }else{
+      throw new Error("Could not identify your Discord account.");
+    }
+
+    if(season){
+      url.searchParams.set("season",season);
+    }
+
+    const response=await fetch(url,{
+      headers:{Accept:"application/json"},
+      signal:AbortSignal.timeout(12000)
+    });
+
+    const raw=await response.text();
+    let data;
+
+    try{
+      data=raw?JSON.parse(raw):{};
+    }catch{
+      throw new Error(`Best performances API returned invalid JSON (HTTP ${response.status}).`);
+    }
+
+    if(!response.ok){
+      throw new Error(data.message||data.detail||`Best performances API HTTP ${response.status}.`);
+    }
+
+    if(!Array.isArray(data.performances)){
+      throw new Error("The best performances API returned an unexpected response.");
+    }
+
+    const gradeName=grade=>
+      grade==="AP"?"ALL PERFECT":
+      grade==="FC"?"FULL COMBO":
+      grade==="P"?"PASS":
+      grade==="F"?"FAILED":
+      grade;
+
+    const lines=data.performances.map(p=>
+      `${p.rank} • ${Number(p.pp).toFixed(1)}pp • ${rankingText(p.title,65)} ${gradeName(p.grade)} | ${Number(p.rating).toFixed(p.appendApplied?2:1)}`
+    );
+
+    const header=`**${rankingText(data.name||data.handle,60)} · #${data.rank} · ${Number(data.totalPP).toFixed(1)}pp**`;
+
+    const description=[header,...lines].join("\n");
+
+    await updateMessage({
+      content:"",
+      embeds:[
+        {
+          title:"XX! · BEST 39",
+          description:description.slice(0,4000)||"No ranked performances found.",
+          color:SONG_INFO_COLOR,
+          footer:{
+            text:`${data.season?.label||season||"Current season"} · ${data.performances.length}/39 performances`
+          }
+        }
+      ],
+      components:[],
+      allowed_mentions:{parse:[]}
+    });
+
+  }catch(error){
+    const message="Best performances error: "+String(error?.message||error).slice(0,1500);
+
+    console.error("Best performances command failed:",error);
+
+    try{
+      await updateMessage({
+        content:message,
+        embeds:[],
+        components:[],
+        allowed_mentions:{parse:[]}
+      });
+    }catch(updateError){
+      console.error("Could not send best performances error to Discord:",updateError);
     }
   }
 }
