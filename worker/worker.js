@@ -853,17 +853,11 @@ async function runBestPerformancesCommand(interaction,options){
           ?`${p.combo}x (${p.great}-${p.good}-${p.miss})`
           :"Detail Unavailable";
 
-      const percentage=value=>
-        value==null
-          ?"Unavailable"
-          :`${(Number(value)*100).toFixed(1)}%`;
-
-      const description=[
+            const description=[
         `**${gradeName(p.grade)} • ${Number(p.pp).toFixed(2)}pp**`,
         ...(judgment&&judgment!=="Unavailable"?[`Judgement • ${judgment}`]:[]),
         `Constant • \`${constantText}\`${difficulty==="APPEND"?` (\`${chartRatingText}\`)`:""}`,
-        `\`${detail}\``,
-        `AIM • ${statsAvailable?percentage(p.aim):"Unavailable"} · ARC • ${statsAvailable?percentage(p.arc):"Unavailable"} · SKILL • ${statsAvailable?percentage(p.skill):"Unavailable"}`
+        `\`${detail}\``
       ].join("\n");
 
       const embed={
