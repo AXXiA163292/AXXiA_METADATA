@@ -910,13 +910,6 @@ async function runBestPerformancesCommand(interaction,options){
       return embed;
     });
 
-      if(typeof p.jacketUrl==="string"&&/^https?:\/\//i.test(p.jacketUrl)){
-        embed.thumbnail={url:p.jacketUrl};
-      }
-
-      return embed;
-    });
-
     if(!embeds.length){
       embeds.push({
         title:"XX! · B39",
