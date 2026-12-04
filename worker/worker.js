@@ -2279,28 +2279,19 @@ async function handlePerformancePoints(options){
     };
   }
 
-  const perfect=nc-great-good-bad-miss;
-
-  const chartRating=rating*Math.pow(
-    Math.exp(1.69852*(Math.pow(speed,1.77)-1))*
-    (
-      difficulty==="APPEND"
-        ?1+Math.pow((39-rating)/13,2)
-        :1
-    ),
-    1/13.01
-  );
-
+    const perfect=nc-great-good-bad-miss;
+  const constantSource=customMode?"custom":"rating";
+  const appendMultiplier=
+    difficulty==="APPEND"&&constantSource!=="39s"
+      ?1+Math.pow((39-rating)/13,2)
+      :1;
+  const speedMultiplier=Math.exp(1.69852*(Math.pow(speed,1.77)-1));
+  const chartRating=rating*Math.pow(Math.max(0,speedMultiplier*appendMultiplier),1/13.06);
   const chartWeight=2.3335e-17*Math.pow(chartRating,13.06);
-
-  const arc=calculateArc(
-    rating,perfect,great,good,bad,miss,nc
-  );
-
+  const arc=calculateArc(chartRating,perfect,great,good,bad,miss,nc);
   const aim=calculateAim(combo,nc);
-  const skill=calculateSkill(rating,great,combo,miss,nc);
-
-  const pp=chartWeight*(arc*aim*skill);
+  const skill=calculateSkill(chartRating,great,combo,miss,nc);
+  const pp=chartWeight*arc*aim*aim*skill;
   const ranked=3*perfect+2*great+good;
 
   const result=perfect===nc
@@ -2356,56 +2347,38 @@ async function handlePerformancePoints(options){
 // ---------- PERFORMANCE CALCULATIONS ----------
 
 function calculateArc(rating,perfect,great,good,bad,miss,nc){
-  if(!nc){
-    return 0;
-  }
-
-  try{
-    const grV=-27000/Math.pow(rating,3);
-    const gdV=-21952/Math.pow(rating,3);
-    const brV=-20000/Math.pow(rating,3);
-
-    const grR=great/nc;
-    const gdR=good/nc;
-    const brR=(bad+miss)/nc;
-
-    return Math.max(
-      0,
-      (
-        perfect+
-        nc*grV*Math.pow(grR,0.45)+
-        nc*gdV*Math.pow(gdR,0.35)+
-        nc*brV*Math.pow(brR,0.2)
-      )/nc
-    );
-
-  }catch{
-    return 0;
-  }
+  if(!nc||rating<=0)return 0;
+  const grV=-27000/Math.pow(rating,3);
+  const gdV=-21952/Math.pow(rating,3);
+  const brV=-20000/Math.pow(rating,3);
+  const grR=Math.max(0,great)/nc;
+  const gdR=Math.max(0,good)/nc;
+  const brR=Math.max(0,bad+miss)/nc;
+  const value=(perfect+nc*grV*Math.pow(grR,0.45)+nc*gdV*Math.pow(gdR,0.35)+nc*brV*Math.pow(brR,0.2))/nc;
+  return Number.isFinite(value)?Math.max(0,value):0;
 }
 
 function calculateAim(combo,nc){
-  if(!nc){
-    return 0;
-  }
-
-  const ratio=combo/nc;
-
-  return Math.pow(ratio,1.16)*(2-ratio);
+  if(!nc)return 0;
+  const ratio=Math.max(0,Math.min(1,combo/nc));
+  const value=Math.pow(ratio,1.16)*(2-ratio);
+  return Number.isFinite(value)?Math.max(0,value):0;
 }
 
 function calculateSkill(rating,great,combo,miss,nc){
-  if(great===0){
-    return 1;
-  }
-
+  if(great===0)return 1;
+  let base;
+  let exponent;
   if(combo===nc){
-    return Math.pow((rating-17.9)/21.2,0.45);
+    base=Math.max(0,(rating-17.9)/21.2);
+    exponent=0.45;
+  }else if(miss<=13){
+    base=Math.max(0,(rating-21.9)/17.2);
+    exponent=0.55;
+  }else{
+    base=Math.max(0,(rating-28.9)/10.2);
+    exponent=0.65;
   }
-
-  if(miss<=13){
-    return Math.pow((rating-21.9)/17.2,0.55);
-  }
-
-  return Math.pow((rating-28.9)/10,0.65);
+  const value=Math.pow(base,exponent);
+  return Number.isFinite(value)?value:0;
 }
