@@ -866,43 +866,22 @@ async function runBestPerformancesCommand(interaction,options){
           ?"Unavailable"
           :`${(Number(value)*100).toFixed(1)}%`;
 
-      const description=[
-        `${p.rank} • ${rankingText(p.title,180)} • ${difficulty} Lvl.${playLevelText}`,
-        "",
-        `## ${gradeName(p.grade)}`,
-        `# ${Number(p.pp).toFixed(2)}pp`,
-        "",
+            const description=[
+        `**${gradeName(p.grade)} · ${Number(p.pp).toFixed(2)}pp**`,
         ...(judgment!==null?[`Judgement • ${judgment}`]:[]),
-        `**Constant** • \`${constantText}\``,
-        `**Constant Value** • \`${chartRatingText}\``,
-        "",
-        `### Combo • ${combo}`,
-        `> Perfect • ${statsAvailable?judgmentLine(p.perfect):"Unavailable"}`,
-        `> Great • ${statsAvailable?judgmentLine(p.great):"Unavailable"}`,
-        `> Good • ${statsAvailable?judgmentLine(p.good):"Unavailable"}`,
-        `> Bad • ${statsAvailable?"0":"Unavailable"}`,
-        `> Miss • ${statsAvailable?judgmentLine(p.miss):"Unavailable"}`,
-        "",
-        "```",
-        `AIM • ${statsAvailable?percentage(p.aim):"Unavailable"}`,
-        `ARC • ${statsAvailable?percentage(p.arc):"Unavailable"}`,
-        `SKILL • ${statsAvailable?percentage(p.skill):"Unavailable"}`,
-        "```",
+        `Constant • \`${constantText}\` · Constant Value • \`${chartRatingText}\``,
+        `Combo • \`${combo}\``,
+        `Perfect • ${statsAvailable?judgmentLine(p.perfect):"Unavailable"} · Great • ${statsAvailable?judgmentLine(p.great):"Unavailable"}`,
+        `Good • ${statsAvailable?judgmentLine(p.good):"Unavailable"} · Bad • ${statsAvailable?"0":"Unavailable"} · Miss • ${statsAvailable?judgmentLine(p.miss):"Unavailable"}`,
+        `AIM • ${statsAvailable?percentage(p.aim):"Unavailable"} · ARC • ${statsAvailable?percentage(p.arc):"Unavailable"} · SKILL • ${statsAvailable?percentage(p.skill):"Unavailable"}`,
         `Ranked Match • \`${rankedPoints}\``
       ].join("\n");
 
       const embed={
-        title:"XX! · B39",
+        title:`${p.rank} • ${rankingText(p.title,150)} • ${difficulty} Lvl.${playLevelText}`,
         description,
-        color,
-        author:{
-          name:`${rankingText(data.name||data.handle,60)} · #${data.rank} · ${Number(data.totalPP).toFixed(1)}pp`
-        },
-        footer:{
-          text:`${data.season?.label||season||"Current season"} · B39 ${currentPage}/${pageCount} · ${start+1}-${start+visible.length}/${data.performances.length}`
-        }
+        color
       };
-
       if(typeof p.jacketUrl==="string"&&/^https?:\/\//i.test(p.jacketUrl)){
         embed.thumbnail={url:p.jacketUrl};
       }
@@ -944,7 +923,7 @@ async function runBestPerformancesCommand(interaction,options){
     ]:[];
 
     await updateMessage({
-      content:"",
+      content:`**${rankingText(data.name||data.handle,60)} · #${data.rank} · ${Number(data.totalPP).toFixed(1)}pp** · ${data.season?.label||season||"Current season"} · B39 ${currentPage}/${pageCount} · ${start+1}-${start+visible.length}/${data.performances.length}`,
       embeds,
       components,
       allowed_mentions:{parse:[]}
