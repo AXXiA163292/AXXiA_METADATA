@@ -865,23 +865,21 @@ async function runBestPerformancesCommand(interaction,options){
         value==null
           ?"Unavailable"
           :`${(Number(value)*100).toFixed(1)}%`;
-
-            const description=[
-        `**${gradeName(p.grade)} · ${Number(p.pp).toFixed(2)}pp**`,
-        ...(judgment!==null?[`Judgement • ${judgment}`]:[]),
-        `Constant • \`${constantText}\` · Constant Value • \`${chartRatingText}\``,
-        `Combo • \`${combo}\``,
-        `Perfect • ${statsAvailable?judgmentLine(p.perfect):"Unavailable"} · Great • ${statsAvailable?judgmentLine(p.great):"Unavailable"}`,
-        `Good • ${statsAvailable?judgmentLine(p.good):"Unavailable"} · Bad • ${statsAvailable?"0":"Unavailable"} · Miss • ${statsAvailable?judgmentLine(p.miss):"Unavailable"}`,
-        `AIM • ${statsAvailable?percentage(p.aim):"Unavailable"} · ARC • ${statsAvailable?percentage(p.arc):"Unavailable"} · SKILL • ${statsAvailable?percentage(p.skill):"Unavailable"}`,
-        `Ranked Match • \`${rankedPoints}\``
+      
+      const description=[
+        `**${gradeName(p.grade)} • ${Number(p.pp).toFixed(2)}pp**`,
+        ...(judgment&&judgment!=="Unavailable"?[`Judgement • ${judgment}`]:[]),
+        `Constant • \`${constantText}\`${difficulty==="APPEND"?` (\`${chartRatingText}\`)`:""}`,
+        `\`${combo}x (${statsAvailable?`${p.great}-${p.good}-${p.miss}`:"Unavailable"})\``,
+        `AIM • ${statsAvailable?percentage(p.aim):"Unavailable"} · ARC • ${statsAvailable?percentage(p.arc):"Unavailable"} · SKILL • ${statsAvailable?percentage(p.skill):"Unavailable"}`
       ].join("\n");
 
       const embed={
-        title:`${p.rank} • ${rankingText(p.title,150)} • ${difficulty} Lvl.${playLevelText}`,
+        title:`${p.rank} • ${rankingText(p.title,150)} ${difficulty}`,
         description,
         color
       };
+
       if(typeof p.jacketUrl==="string"&&/^https?:\/\//i.test(p.jacketUrl)){
         embed.thumbnail={url:p.jacketUrl};
       }
@@ -923,7 +921,7 @@ async function runBestPerformancesCommand(interaction,options){
     ]:[];
 
     await updateMessage({
-      content:`**${rankingText(data.name||data.handle,60)} · #${data.rank} · ${Number(data.totalPP).toFixed(1)}pp** · ${data.season?.label||season||"Current season"} · B39 ${currentPage}/${pageCount} · ${start+1}-${start+visible.length}/${data.performances.length}`,
+      content:`## **${rankingText(data.name||data.handle,60)} · ${data.season?.label||season||"Current season"} #${data.rank} · !NDEX ${Number(data.totalPP).toFixed(1)}**`,
       embeds,
       components,
       allowed_mentions:{parse:[]}
