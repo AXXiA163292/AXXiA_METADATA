@@ -855,7 +855,7 @@ async function runBestPerformancesCommand(interaction,options){
 
             const description=[
         `**${gradeName(p.grade)} • ${Number(p.pp).toFixed(2)}pp**`,
-        ...(judgment&&judgment!=="Unavailable"?[`Judgement • ${judgment}`]:[]),
+        ...(judgment&&judgment!=="Unavailable"?[`Judgment • ${judgment}`]:[]),
         `Constant • \`${constantText}\`${difficulty==="APPEND"?` (\`${chartRatingText}\`)`:""}`,
         `\`${detail}\``
       ].join("\n");
