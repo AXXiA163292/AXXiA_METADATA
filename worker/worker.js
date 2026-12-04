@@ -44,8 +44,8 @@ const FENCE = "\x60\x60\x60";
 // RENDER_URL
 // RENDER_SECRET
 // ROOM_RELAY_SECRET
-// ROOM_CHANNEL_IDS (optional)
-// CHART_ALLOWED_HOSTS (optional)
+// ROOM_CHANNEL_IDS
+// CHART_ALLOWED_HOSTS
 
 const DIFF_CHOICES = DIFFICULTIES.map(x => ({
   name: x,
