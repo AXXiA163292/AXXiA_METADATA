@@ -824,7 +824,7 @@ async function runBestPerformancesCommand(interaction,options){
         ?chartRating.toFixed(2)
         :"Unavailable";
 
-      const playLevelText=Number.isFinite(playLevel)
+            const playLevelText=Number.isFinite(playLevel)
         ?String(playLevel)
         :"Unavailable";
 
@@ -840,37 +840,29 @@ async function runBestPerformancesCommand(interaction,options){
       ];
 
       const inferredJudgment=
-        p.constantSource==="judgment"&&Number.isFinite(playLevel)&&Number.isFinite(constant)
+        p.constantSource!=="39s"&&Number.isFinite(playLevel)&&Number.isFinite(constant)
           ?judgmentOffsets.find(([,offset])=>
               Math.abs(Math.round((playLevel+offset)*10)/10-constant)<0.051
             )?.[0]||"Unavailable"
           :null;
 
-      const judgment=p.constantSource==="judgment"
-        ?clean(p.judgment)||inferredJudgment||"Unavailable"
-        :null;
+      const judgment=clean(p.judgment)||inferredJudgment||null;
 
-      const combo=statsAvailable&&p.combo!=null
-        ?String(p.combo)
-        :"Unavailable";
-
-      const rankedPoints=statsAvailable&&p.rankedPoints!=null
-        ?String(p.rankedPoints)
-        :"Unavailable";
-
-      const judgmentLine=value=>
-        value==null?"Unavailable":String(value);
+      const detail=statsAvailable&&p.combo!=null&&
+        p.great!=null&&p.good!=null&&p.miss!=null
+          ?`${p.combo}x (${p.great}-${p.good}-${p.miss})`
+          :"Detail Unavailable";
 
       const percentage=value=>
         value==null
           ?"Unavailable"
           :`${(Number(value)*100).toFixed(1)}%`;
-      
+
       const description=[
         `**${gradeName(p.grade)} • ${Number(p.pp).toFixed(2)}pp**`,
         ...(judgment&&judgment!=="Unavailable"?[`Judgement • ${judgment}`]:[]),
         `Constant • \`${constantText}\`${difficulty==="APPEND"?` (\`${chartRatingText}\`)`:""}`,
-        `\`${combo}x (${statsAvailable?`${p.great}-${p.good}-${p.miss}`:"Unavailable"})\``,
+        `\`${detail}\``,
         `AIM • ${statsAvailable?percentage(p.aim):"Unavailable"} · ARC • ${statsAvailable?percentage(p.arc):"Unavailable"} · SKILL • ${statsAvailable?percentage(p.skill):"Unavailable"}`
       ].join("\n");
 
