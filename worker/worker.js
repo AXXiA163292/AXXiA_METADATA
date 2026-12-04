@@ -518,7 +518,29 @@ function rankingText(value,limit=80){
 }
 
 async function handleRankingComponent(interaction,event){
-  const match=String(interaction.data?.custom_id||"").match(
+  const customId=String(interaction.data?.custom_id||"");
+
+  const b39=customId.match(
+    /^xx-b39:(\d{1,2}):(current|\d{4}-(?:WINTER|SPRING|SUMMER|AUTUMN)):(\d{1,20})$/
+  );
+
+  if(b39){
+    const page=Math.max(1,Math.min(13,Number(b39[1])||1));
+    const season=b39[2]==="current"?undefined:b39[2];
+    const handle=b39[3];
+
+    event.waitUntil(
+      runBestPerformancesCommand(interaction,{
+        page,
+        handle,
+        ...(season?{season}:{})
+      })
+    );
+
+    return json({type:6});
+  }
+
+  const match=customId.match(
     /^xx-top:(\d{1,5}):(current|\d{4}-(?:WINTER|SPRING|SUMMER|AUTUMN)):(all|\d{1,20})$/
   );
 
@@ -728,6 +750,7 @@ async function runBestPerformancesCommand(interaction,options){
   try{
     const handle=clean(options.handle||"").replace(/^#/,"");
     const season=clean(options.season||"").toUpperCase();
+    const requestedPage=Math.max(1,Math.min(13,Math.trunc(Number(options.page)||1)));
     const discordId=interaction.member?.user?.id||interaction.user?.id||"";
 
     if(handle&&!/^\d+$/.test(handle)){
@@ -777,32 +800,136 @@ async function runBestPerformancesCommand(interaction,options){
       grade==="F"?"FAILED":
       grade;
 
-    const lines=data.performances.map(p=>
-      `${p.rank} • ${Number(p.pp).toFixed(1)}pp • ${rankingText(p.title,65)} ${gradeName(p.grade)} | ${Number(p.rating).toFixed(p.appendApplied?2:1)}`
-    );
+    const perPage=3;
+    const pageCount=Math.max(1,Math.min(13,Math.ceil(data.performances.length/perPage)));
+    const currentPage=Math.min(requestedPage,pageCount);
+    const start=(currentPage-1)*perPage;
+    const visible=data.performances.slice(start,start+perPage);
 
-    const header=`**${rankingText(data.name||data.handle,60)} · #${data.rank} · ${Number(data.totalPP).toFixed(1)}pp**`;
+    const embeds=visible.map(p=>{
+      const difficulty=clean(p.difficulty).toUpperCase();
+      const color=COLORS[difficulty]||UNKNOWN_DIFFICULTY_COLOR;
+      const statsAvailable=p.statsAvailable===true;
 
-    const description=[header,...lines].join("\n");
+      const constant=Number(p.baseConstant??p.rating);
+      const chartRating=Number(p.rating);
+
+      const constantText=Number.isFinite(constant)
+        ?constant.toFixed(difficulty==="APPEND"?2:1)
+        :"N/A";
+
+      const chartRatingText=Number.isFinite(chartRating)
+        ?chartRating.toFixed(2)
+        :"N/A";
+
+      const judgments=statsAvailable
+        ?`Perfect • ${p.perfect}\nGreat • ${p.great}\nGood • ${p.good}\nMiss • ${p.miss}`
+        :"Not stored for this older performance.";
+
+      const combo=statsAvailable
+        ?`${p.combo}/${p.totalCount}`
+        :"Not stored";
+
+      const rankedPoints=statsAvailable
+        ?String(p.rankedPoints)
+        :"Not stored";
+
+      const breakdown=statsAvailable
+        ?[
+            `Chart Weight • ${Number(p.chartWeight).toFixed(2)}pp`,
+            `ARC • ${(Number(p.arc)*100).toFixed(2)}%`,
+            `AIM • ${(Number(p.aim)*100).toFixed(2)}%`,
+            `SKILL • ${(Number(p.skill)*100).toFixed(2)}%`
+          ].join("\n")
+        :"Not stored for this older performance.";
+
+      const embed={
+        title:`#${p.rank} • ${rankingText(p.title,180)}`,
+        description:[
+          `**${difficulty}**`,
+          `**${gradeName(p.grade)}**`,
+          `**${Number(p.pp).toFixed(2)}pp**`
+        ].join(" · "),
+        color,
+        author:{
+          name:`${rankingText(data.name||data.handle,60)} · #${data.rank} · ${Number(data.totalPP).toFixed(1)}pp`
+        },
+        fields:[
+          {
+            name:"Chart",
+            value:`Constant • ${constantText}\nChart Rating • ${chartRatingText}`,
+            inline:true
+          },
+          {
+            name:"Result",
+            value:`Max Combo • ${combo}\nRanked Match • ${rankedPoints}`,
+            inline:true
+          },
+          {
+            name:"Judgements",
+            value:judgments,
+            inline:false
+          },
+          {
+            name:"PP Breakdown",
+            value:breakdown,
+            inline:false
+          }
+        ],
+        footer:{
+          text:`${data.season?.label||season||"Current season"} · B39 ${currentPage}/${pageCount} · ${start+1}-${start+visible.length}/${data.performances.length}`
+        }
+      };
+
+      if(typeof p.jacketUrl==="string"&&/^https?:\/\//i.test(p.jacketUrl)){
+        embed.thumbnail={url:p.jacketUrl};
+      }
+
+      return embed;
+    });
+
+    if(!embeds.length){
+      embeds.push({
+        title:"XX! · B39",
+        description:"No ranked performances found.",
+        color:SONG_INFO_COLOR
+      });
+    }
+
+    const buttonSeason=season||"current";
+    const buttonHandle=String(data.handle||handle);
+
+    const components=pageCount>1?[
+      {
+        type:1,
+        components:[
+          {
+            type:2,
+            style:2,
+            label:"Previous",
+            custom_id:`xx-b39:${currentPage-1}:${buttonSeason}:${buttonHandle}`,
+            disabled:currentPage<=1
+          },
+          {
+            type:2,
+            style:1,
+            label:"Next",
+            custom_id:`xx-b39:${currentPage+1}:${buttonSeason}:${buttonHandle}`,
+            disabled:currentPage>=pageCount
+          }
+        ]
+      }
+    ]:[];
 
     await updateMessage({
       content:"",
-      embeds:[
-        {
-          title:"XX! · !NDEX",
-          description:description.slice(0,4000)||"No ranked performances found.",
-          color:SONG_INFO_COLOR,
-          footer:{
-            text:`${data.season?.label||season||"Current season"} · ${data.performances.length}/39 performances`
-          }
-        }
-      ],
-      components:[],
+      embeds,
+      components,
       allowed_mentions:{parse:[]}
     });
 
   }catch(error){
-    const message="Best performances error: "+String(error?.message||error).slice(0,1500);
+    const message="B39 error: "+String(error?.message||error).slice(0,1500);
 
     console.error("Best performances command failed:",error);
 
@@ -814,7 +941,7 @@ async function runBestPerformancesCommand(interaction,options){
         allowed_mentions:{parse:[]}
       });
     }catch(updateError){
-      console.error("Could not send best performances error to Discord:",updateError);
+      console.error("Could not send B39 error to Discord:",updateError);
     }
   }
 }
