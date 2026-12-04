@@ -794,7 +794,7 @@ async function runBestPerformancesCommand(interaction,options){
       throw new Error("The best performances API returned an unexpected response.");
     }
 
-    const gradeName=grade=>
+        const gradeName=grade=>
       grade==="AP"?"ALL PERFECT":
       grade==="FC"?"FULL COMBO":
       grade==="P"?"PASS":
@@ -812,75 +812,103 @@ async function runBestPerformancesCommand(interaction,options){
       const color=COLORS[difficulty]||UNKNOWN_DIFFICULTY_COLOR;
       const statsAvailable=p.statsAvailable===true;
 
-      const constant=Number(p.baseConstant??p.rating);
+      const constant=Number(p.baseConstant);
       const chartRating=Number(p.rating);
+      const playLevel=Number(p.playLevel);
 
       const constantText=Number.isFinite(constant)
-        ?constant.toFixed(difficulty==="APPEND"?2:1)
-        :"N/A";
+        ?String(Number(constant.toFixed(1)))
+        :"Unavailable";
 
       const chartRatingText=Number.isFinite(chartRating)
         ?chartRating.toFixed(2)
-        :"N/A";
+        :"Unavailable";
 
-      const judgments=statsAvailable
-        ?`Perfect • ${p.perfect}\nGreat • ${p.great}\nGood • ${p.good}\nMiss • ${p.miss}`
-        :"Not stored for this older performance.";
+      const playLevelText=Number.isFinite(playLevel)
+        ?String(playLevel)
+        :"Unavailable";
 
-      const combo=statsAvailable
-        ?`${p.combo}/${p.totalCount}`
-        :"Not stored";
+      const judgmentOffsets=[
+        ["Top+",1.6],
+        ["Top",0.9],
+        ["High",0.6],
+        ["Unclear",0.5],
+        ["Appropriate",0.3],
+        ["Lower",0],
+        ["Last Place",-0.3],
+        ["Lowest-",-1]
+      ];
 
-      const rankedPoints=statsAvailable
+      const inferredJudgment=
+        p.constantSource==="judgment"&&Number.isFinite(playLevel)&&Number.isFinite(constant)
+          ?judgmentOffsets.find(([,offset])=>
+              Math.abs(Math.round((playLevel+offset)*10)/10-constant)<0.051
+            )?.[0]||"Unavailable"
+          :null;
+
+      const judgment=p.constantSource==="judgment"
+        ?clean(p.judgment)||inferredJudgment||"Unavailable"
+        :null;
+
+      const combo=statsAvailable&&p.combo!=null
+        ?String(p.combo)
+        :"Unavailable";
+
+      const rankedPoints=statsAvailable&&p.rankedPoints!=null
         ?String(p.rankedPoints)
-        :"Not stored";
+        :"Unavailable";
 
-      const breakdown=statsAvailable
-        ?[
-            `Chart Weight • ${Number(p.chartWeight).toFixed(2)}pp`,
-            `ARC • ${(Number(p.arc)*100).toFixed(2)}%`,
-            `AIM • ${(Number(p.aim)*100).toFixed(2)}%`,
-            `SKILL • ${(Number(p.skill)*100).toFixed(2)}%`
-          ].join("\n")
-        :"Not stored for this older performance.";
+      const judgmentLine=value=>
+        value==null?"Unavailable":String(value);
+
+      const percentage=value=>
+        value==null
+          ?"Unavailable"
+          :`${(Number(value)*100).toFixed(1)}%`;
+
+      const description=[
+        `${p.rank} • ${rankingText(p.title,180)} • ${difficulty} Lvl.${playLevelText}`,
+        "",
+        `## ${gradeName(p.grade)}`,
+        `# ${Number(p.pp).toFixed(2)}pp`,
+        "",
+        ...(judgment!==null?[`Judgement • ${judgment}`]:[]),
+        `**Constant** • \`${constantText}\``,
+        `**Constant Value** • \`${chartRatingText}\``,
+        "",
+        `### Combo • ${combo}`,
+        `> Perfect • ${statsAvailable?judgmentLine(p.perfect):"Unavailable"}`,
+        `> Great • ${statsAvailable?judgmentLine(p.great):"Unavailable"}`,
+        `> Good • ${statsAvailable?judgmentLine(p.good):"Unavailable"}`,
+        `> Bad • ${statsAvailable?"0":"Unavailable"}`,
+        `> Miss • ${statsAvailable?judgmentLine(p.miss):"Unavailable"}`,
+        "",
+        "```",
+        `AIM • ${statsAvailable?percentage(p.aim):"Unavailable"}`,
+        `ARC • ${statsAvailable?percentage(p.arc):"Unavailable"}`,
+        `SKILL • ${statsAvailable?percentage(p.skill):"Unavailable"}`,
+        "```",
+        `Ranked Match • \`${rankedPoints}\``
+      ].join("\n");
 
       const embed={
-        title:`#${p.rank} • ${rankingText(p.title,180)}`,
-        description:[
-          `**${difficulty}**`,
-          `**${gradeName(p.grade)}**`,
-          `**${Number(p.pp).toFixed(2)}pp**`
-        ].join(" · "),
+        title:"XX! · B39",
+        description,
         color,
         author:{
           name:`${rankingText(data.name||data.handle,60)} · #${data.rank} · ${Number(data.totalPP).toFixed(1)}pp`
         },
-        fields:[
-          {
-            name:"Chart",
-            value:`Constant • ${constantText}\nChart Rating • ${chartRatingText}`,
-            inline:true
-          },
-          {
-            name:"Result",
-            value:`Max Combo • ${combo}\nRanked Match • ${rankedPoints}`,
-            inline:true
-          },
-          {
-            name:"Judgements",
-            value:judgments,
-            inline:false
-          },
-          {
-            name:"PP Breakdown",
-            value:breakdown,
-            inline:false
-          }
-        ],
         footer:{
           text:`${data.season?.label||season||"Current season"} · B39 ${currentPage}/${pageCount} · ${start+1}-${start+visible.length}/${data.performances.length}`
         }
       };
+
+      if(typeof p.jacketUrl==="string"&&/^https?:\/\//i.test(p.jacketUrl)){
+        embed.thumbnail={url:p.jacketUrl};
+      }
+
+      return embed;
+    });
 
       if(typeof p.jacketUrl==="string"&&/^https?:\/\//i.test(p.jacketUrl)){
         embed.thumbnail={url:p.jacketUrl};
