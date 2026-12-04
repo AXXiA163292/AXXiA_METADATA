@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           cd worker
-          npx wrangler@3.90.0 deploy --log-level debug 2>&1 | tee wrangler-deploy.log
+          npx wrangler@3.90.0 deploy 2>&1 | tee wrangler-deploy.log
 
       - name: Register Discord commands
         env:
