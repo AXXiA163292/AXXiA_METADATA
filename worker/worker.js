@@ -13,7 +13,7 @@ const DIFFICULTIES = [
 ];
 
 const ROOM_SERVERS = ["EN", "JP", "CN", "KR", "TC"];
-const RANKING_URL = "https://xx-multiplayer.axxia163292.workers.dev";
+const RANKING_URL = "https://xx.axxia163292.workers.dev";
 
 const PREFIXES = {
   APPEND: "ap",
