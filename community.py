@@ -253,15 +253,20 @@ def parse_difficulty(difficulty):
     source = re.sub(r'</?font[^>]*>', '', source, flags=re.I)
 
     rows = []
-    anchor_pattern = re.compile(r'id=["\'][a-z]+(\d+)["\']', re.I)
+    anchor_pattern = re.compile(r'id=["\'][a-z]+(\d+)(p|plus)?["\']', re.I)
     sections = [
-        {'position': match.start(), 'level': match.group(1)}
+        {
+            'position': match.start(),
+            'level': match.group(1) + ('+' if match.group(2) else ''),
+        }
         for match in anchor_pattern.finditer(source)
     ]
     sections.append({'position': len(source), 'level': None})
 
     for index in range(len(sections) - 1):
         level = sections[index]['level']
+        if difficulty in ('APPEND', 'MASTER'):
+            level = level.removesuffix('+')
         section = source[sections[index]['position']:sections[index + 1]['position']]
         tbody_match = re.search(r'<tbody[^>]*>([\s\S]*?)</tbody>', section, re.I)
         if not tbody_match:
