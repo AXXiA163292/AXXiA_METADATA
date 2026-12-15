@@ -51,6 +51,7 @@ SCHEMAS = {
         'musicId',
         'musicDifficulty',
         'playLevel',
+        'isPlus',
         'totalNoteCount',
     ],
     'musicVocals': [
