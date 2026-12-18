@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 REQUIRED = {
     'requests': 'requests',
@@ -127,7 +128,7 @@ def get_date_field(infobox, *sources):
 def get_song_id(value):
     raw = str(value or '').strip()
     raw = re.sub(r'\s*\[.*$', '', raw).strip()
-    if not raw or re.fullmatch(r'-+', raw) or raw.upper() == 'TBA':
+    if not raw or re.fullmatch(r'-+', raw) or raw.upper() in ('TBA', 'TBD'):
         return 'TBA'
     match = re.match(r'^(\d+)', raw)
     return match.group(1) if match else None
@@ -165,12 +166,16 @@ def fix_artist(artist):
     return artist.replace('Kyujitsu, Shumijin Doushi de.', 'Kyujitsu Shumijin Doushi de.')
 
 
-def find_song_html(title):
-    candidates = list(dict.fromkeys([
+def find_song_html(title, url=''):
+    page = unquote(urlsplit(url).path.removeprefix('/wiki/')) if url else ''
+    candidates = list(dict.fromkeys(filter(None, [
+        page,
         title,
         title + ' (song)',
         title.replace('[', '(').replace(']', ')'),
-    ]))
+    ])))
+    if page.upper().endswith('/REMIX'):
+        candidates = [page]
     for candidate in candidates:
         result = fetch(candidate)
         if not result or 'parse' not in result:
@@ -538,12 +543,12 @@ def FANDOM():
     new_entries = 0
     total_new = sum(
         1 for row in song_rows
-        if not valid_cache_entry(cache.get(f'{row[0]}|{row[1]}'))
+        if not valid_cache_entry(cache.get(f'{row[0]}|{row[2] or row[1]}'))
     )
 
     for index, song in enumerate(song_rows, start=1):
         song_id, title = song[0], song[1]
-        cache_key = f'{song_id}|{title}'
+        cache_key = f'{song_id}|{song[2] or title}'
         cached = cache.get(cache_key)
         if not IS_GITHUB_ACTIONS and valid_cache_entry(cached):
             meta_rows.append(cached)
@@ -551,7 +556,7 @@ def FANDOM():
 
         new_entries += 1
         print(f'  [{new_entries}/{total_new}] {song_id} • {title}')
-        page_soup = find_song_html(title)
+        page_soup = find_song_html(title, song[2])
         metadata = parse_song_page(page_soup) if page_soup else None
 
         if not metadata or len(metadata) != 22:
