@@ -159,23 +159,38 @@ def json_to_rows(data, sheet_suffix):
 
 
 def write_sheet(ss, sheet_name, rows):
+  if len(rows) < 2 or rows[0] == ['No data']:
+    raise ValueError(f'{sheet_name}: refusing to replace data with empty input')
+  width = max(map(len, rows))
   try:
     ws = ss.worksheet(sheet_name)
-    ws.clear()
   except gspread.exceptions.WorksheetNotFound:
-    ws = ss.add_worksheet(
-        title=sheet_name,
-        rows=max(len(rows) + 5, 100),
-        cols=max(len(rows[0]) + 2 if rows else 10, 10),
-    )
+    ws = ss.add_worksheet(title=sheet_name, rows=max(len(rows), 100), cols=max(width, 10))
 
-  CHUNK = 5000
-  for i in range(0, len(rows), CHUNK):
-    ws.update(
-        range_name=f'A{i + 1}',
-        values=rows[i : i + CHUNK],
-        value_input_option='RAW',
-    )
+  # Replace values and clear obsolete trailing cells in one atomic Sheets request.
+  # Grow the grid before writing, without deleting existing data.
+  requests = []
+  if ws.row_count < len(rows) or ws.col_count < width:
+    requests.append({'updateSheetProperties': {
+        'properties': {'sheetId': ws.id, 'gridProperties': {
+            'rowCount': max(ws.row_count, len(rows)),
+            'columnCount': max(ws.col_count, width)}},
+        'fields': 'gridProperties(rowCount,columnCount)'}})
+  def cell(value):
+    if isinstance(value, bool):
+      return {'userEnteredValue': {'boolValue': value}}
+    if isinstance(value, (int, float)):
+      return {'userEnteredValue': {'numberValue': value}}
+    if value == '':
+      return {}
+    return {'userEnteredValue': {'stringValue': str(value)}}
+  requests.append({'updateCells': {
+      'range': {'sheetId': ws.id, 'startRowIndex': 0, 'startColumnIndex': 0,
+                'endRowIndex': max(ws.row_count, len(rows)),
+                'endColumnIndex': max(ws.col_count, width)},
+      'rows': [{'values': [cell(v) for v in row]} for row in rows],
+      'fields': 'userEnteredValue'}})
+  ss.batch_update({'requests': requests})
   return len(rows) - 1
 
 
@@ -231,6 +246,7 @@ if __name__ == '__main__':
     import traceback
 
     traceback.print_exc()
+    raise
   finally:
     if not IS_GITHUB_ACTIONS:
       input('Press Enter to exit...')
