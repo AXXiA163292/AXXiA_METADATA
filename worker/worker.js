@@ -1078,6 +1078,21 @@ function findSong(songs,value){
     songs.find(s=>clean(s.displayTitle).toLowerCase().includes(q));
 }
 
+// Same tier offsets as XX_MULTIPLAYER judgmentConstant.
+function customRating(song,p){
+  const level=numberValue(song[p+"PlayLevel"]);
+  if(!(level>0))return null;
+  if(!["hr","ex","ms","ap"].includes(p))return level;
+  const plus=/^(true|1)$/i.test(clean(song[p+"IsPlus"]));
+  const raw=clean(song[p+"Judgment_en"]||song[p+"Judgement_en"]).replace(/\*/g,"").trim().toLowerCase();
+  const tier=({appro:"appropriate",low:"lower",lp:"last place"})[raw]||raw;
+  const i=["top+","top","high","unclear","appropriate","lower","last place","lowest-"].indexOf(tier);
+  const offsets=p==="ms"||p==="ap"
+    ?(plus?[2,1.3,.9,.7,.5,.1,-.3,-1]:[1.5,.8,.4,.2,0,-.4,-.8,-1.5])
+    :[1.5,.8,.5,.4,.2,-.1,-.4,-1];
+  return Math.round((level+(offsets[i]??(plus ? 0.5 : 0)))*10)/10;
+}
+
 function getAvailableCharts(song){
   return DIFFICULTIES
     .filter(d=>numberValue(song[PREFIXES[d]+"TotalNoteCount"])>0)
@@ -1088,7 +1103,7 @@ function getAvailableCharts(song){
         difficulty:d,
         prefix:p,
         level:song[p+"PlayLevel"],
-        constant:song[p+"Constant"],
+        constant:customRating(song,p),
         nc:numberValue(song[p+"TotalNoteCount"]),
         lvlId:song[p+"LvlId"],
         link:song[p+"LevelLink"]
@@ -1118,7 +1133,7 @@ function getChartMetadata(song,chart){
   const p=chart.prefix;
 
   return {
-    constant:song[p+"Constant"],
+    constant:customRating(song,p),
     judgment:song[p+"Judgment_en"]||song[p+"Judgement_en"],
     elements:song[p+"Elements_en"],
     history:song[p+"History_en"],
