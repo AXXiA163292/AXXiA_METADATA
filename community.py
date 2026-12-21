@@ -57,7 +57,12 @@ def normalize_title(value):
     value = value.replace('’', "'").replace('　', ' ')
     value = re.sub(r'\s+', ' ', value)
     value = re.sub(r'[「」『』【】［］\[\]（）()]', '', value)
-    return value.strip()
+    value = value.strip()
+    # The wiki wraps this title across lines and may include a strategy label.
+    nyanya = re.sub(r'\s+', '', value).removeprefix('攻略情報あり')
+    if re.fullmatch(r'(?:nya){6,}!+', nyanya):
+        return 'nyanyanyanyanyanyanya!'
+    return value
 
 
 def norm(value):
