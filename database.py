@@ -216,6 +216,7 @@ def DATABASE():
   total_tasks = len(FILES) * len(REGIONS)
   task_count = 0
   total_sheets, total_rows = 0, 0
+  skipped = []
 
   for sheet_suffix, filename in FILES:
     for region in REGIONS:
@@ -224,16 +225,23 @@ def DATABASE():
 
       data = fetch_json(region, filename)
       if data is None:
-        print(f'  [{task_count}/{total_tasks}] {sheet_name} • skipped (404)')
+        skipped.append(sheet_name)
+        print(f'  [{task_count}/{total_tasks}] {sheet_name} • skipped (source unavailable; existing data preserved)')
         continue
 
       rows = json_to_rows(data, sheet_suffix)
+      if len(rows) < 2 or rows[0] == ['No data']:
+        skipped.append(sheet_name)
+        print(f'  [{task_count}/{total_tasks}] {sheet_name} • skipped (empty or invalid source; existing data preserved)')
+        continue
       n = write_sheet(ss, sheet_name, rows)
       print(f'  [{task_count}/{total_tasks}] {sheet_name} • wrote {n} rows')
       total_sheets += 1
       total_rows += n
       time.sleep(0.2)
 
+  if skipped:
+    print(f'=== Skipped {len(skipped)} sheets: {", ".join(skipped)} ===')
   print(
       f'=== Done. {total_sheets} sheets written, {total_rows} total rows. ==='
   )
