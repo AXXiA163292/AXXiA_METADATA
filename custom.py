@@ -170,6 +170,33 @@ def fetch_level(raw_url):
       comments_count = t.get('title', '-')
 
   upload_date = '-'
+  if source == 'Untitled Charts':
+    # Prefer absolute publication timestamps from the API, not relative tags.
+    def publication_date(value):
+      try:
+        if isinstance(value, (int, float)) or str(value).isdigit():
+          stamp = float(value)
+          if stamp > 1e12:
+            stamp /= 1000
+          if stamp < 946684800:
+            return '-'
+          dt = datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc)
+        else:
+          dt = datetime.datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        if 2000 <= dt.year <= datetime.date.today().year:
+          return dt.strftime('%d/%m/%Y')
+      except (ValueError, TypeError, OverflowError, OSError):
+        pass
+      return '-'
+
+    for obj in (it, data):
+      for key in ('publishedAt', 'published_at', 'createdAt', 'created_at', 'uploadedAt', 'uploaded_at'):
+        candidate = publication_date(obj.get(key))
+        if candidate != '-':
+          upload_date = candidate
+          break
+      if upload_date != '-':
+        break
   if source != 'Untitled Charts':
     for t in tags:
       if not t.get('title') or t.get('icon'):
@@ -217,6 +244,19 @@ def fetch_level(raw_url):
       )
       if dm:
         upload_date = f'{dm.group(3)}/{dm.group(2)}/{dm.group(1)}'
+      if upload_date == '-':
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(page_h, 'html.parser')
+        for meta in soup.find_all('meta'):
+          if (meta.get('property') or meta.get('name')) in ('article:published_time', 'datePublished'):
+            upload_date = publication_date(meta.get('content'))
+            if upload_date != '-':
+              break
+        if upload_date == '-':
+          for match in re.finditer(r'"(?:datePublished|publishedAt|published_at|createdAt|created_at|uploadedAt)"\s*:\s*(?:"([^"]+)"|(\d{10,13}))', page_h):
+            upload_date = publication_date(match.group(1) or match.group(2))
+            if upload_date != '-':
+              break
       lm2 = re.search(
           r'stat-label[^>]*>Likes</span>[\s\S]{0,100}?stat-value[^>]*>(\d+)<',
           page_h,
