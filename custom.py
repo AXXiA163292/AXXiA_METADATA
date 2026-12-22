@@ -272,6 +272,20 @@ def fetch_level(raw_url):
     except Exception:
       pass
 
+  # Untitled Charts exposes relative publication age as a clock tag.
+  # Use it only when no absolute publication date is available.
+  if source == 'Untitled Charts' and upload_date == '-':
+    for tag in tags:
+      if tag.get('icon') != 'clock':
+        continue
+      match = re.fullmatch(r'(\d+)\s*(s|min|h|d|w)\s*ago', tag.get('title', '').strip(), re.I)
+      if match:
+        amount = int(match.group(1))
+        seconds = amount * {'s': 1, 'min': 60, 'h': 3600, 'd': 86400, 'w': 604800}[match.group(2).lower()]
+        published = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=seconds)
+        upload_date = published.strftime('%d/%m/%Y')
+        break
+
   return [
       level_id,
       it.get('title') or '-',
