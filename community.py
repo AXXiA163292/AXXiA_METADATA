@@ -116,7 +116,9 @@ def find_metadata_header(values):
 
 def load_metadata(workbook):
     worksheet = workbook.worksheet(METADATA_TAB)
-    values = worksheet.get_all_values()
+    # Read underlying numeric values, not rounded spreadsheet display formatting.
+    values = [[str(cell) if cell is not None else '' for cell in row]
+              for row in worksheet.get_all_values(value_render_option='UNFORMATTED_VALUE')]
     if not values:
         raise ValueError(f'{METADATA_TAB} is empty.')
     header_index = find_metadata_header(values)
