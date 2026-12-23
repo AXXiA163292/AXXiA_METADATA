@@ -6,7 +6,9 @@
     "global_fetch_strictly_public"
   ],
   "triggers": {
-    "crons": ["*/10 * * * *"]
+    "crons": [
+      "*/10 * * * *"
+    ]
   },
   "keep_vars": true,
   "vars": {
@@ -15,6 +17,15 @@
     "ROOM_CHANNEL_IDS": "1569627745271545988"
   },
   "secrets": {
-    "required": ["ADMIN_KEY", "BOT_TOKEN", "RENDER_SECRET", "ROOM_RELAY_SECRET"]
+    "required": [
+      "ADMIN_KEY",
+      "BOT_TOKEN",
+      "RENDER_SECRET",
+      "ROOM_RELAY_SECRET"
+    ]
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
   }
 }
