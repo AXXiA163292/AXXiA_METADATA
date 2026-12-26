@@ -25,6 +25,8 @@ import requests
 
 SPREADSHEET_ID = '1Fpp_sJbGjuKxUAcWhZOM1YqHJJrUHTWE56lO4dthhak'
 SHEET_NAME = 'custom'
+XX_SPREADSHEET_ID = '1mBDbWoTsZlg-tgdnX7DBCSX1bx6EdEFIaKW6Gb4SkC8'
+XX_SHEET_NAME = 'custom_XX!'
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 SERVICE_ACCOUNT = os.path.join(SCRIPT_DIR, 'service_account.json')
@@ -86,7 +88,7 @@ def is_url(val):
   )
 
 
-def fetch_level(raw_url):
+def fetch_level(raw_url, xx=False):
   api_url = resolve_url(raw_url)
   try:
     r = S.get(api_url, timeout=15)
@@ -157,10 +159,22 @@ def fetch_level(raw_url):
   tags_col = ','.join(tag_list) if tag_list else '-'
 
   privacy = '-'
+  # The UnCh Sonolus endpoint omits the lock tag on public charts; explicit
+  # visibility, when supplied, takes precedence over that convention.
   for t in tags:
     if t.get('icon') in ('unlock', 'lock'):
       privacy = t.get('title', '-')
       break
+  if xx and source == 'Untitled Charts':
+    explicit = next((str(obj[k]).strip().lower() for obj in (it, data)
+                     for k in ('visibility', 'status', 'privacy')
+                     if isinstance(obj.get(k), str)), '')
+    if explicit in ('private', 'unlisted', 'public'):
+      privacy = explicit.capitalize()
+    elif explicit and explicit not in ('published', 'active'):
+      privacy = 'Unknown'
+    elif privacy == '-':
+      privacy = 'Public'
 
   likes = comments_count = '-'
   for t in tags:
@@ -308,6 +322,122 @@ def fetch_level(raw_url):
   ]
 
 
+
+def is_x(song_id):
+  return str(song_id or '').strip().upper().startswith('X')
+
+
+def sync_xx(client, public_ws):
+  # Private source is never fetched through a public CSV URL.
+  private = client.open_by_key(XX_SPREADSHEET_ID).worksheet(XX_SHEET_NAME)
+  headers = private.row_values(1)
+  if headers != public_ws.row_values(1) or headers[:3] != ['id', 'cover', 'input']:
+    raise RuntimeError('Custom source headers differ; refusing to publish.')
+  rows = private.get('A2:DS', value_render_option='UNFORMATTED_VALUE')
+  if any(row and is_x(row[0]) for row in rows):
+    # Do not process embargoed material if the source workbook is link-shared.
+    response = client.http_client.session.get(
+        f'https://www.googleapis.com/drive/v3/files/{XX_SPREADSHEET_ID}',
+        params={'fields': 'permissions(type,role,view)', 'includePermissionsForView': 'published'},
+        timeout=15)
+    response.raise_for_status()
+    permissions = response.json().get('permissions', [])
+    if not permissions or any(p.get('type') != 'user' or p.get('view') == 'published' for p in permissions):
+      raise RuntimeError('XX! workbook must have Restricted general access before processing X charts.')
+  updates = []
+  confirmed = set()
+  for i, row in enumerate(rows, 2):
+    if not row or not is_x(row[0]) or len(row) < 3 or not row[2]:
+      continue
+    raw = str(row[2]).strip().rstrip('/')
+    # No private titles, links, song IDs or descriptions in public Actions logs.
+    if not re.fullmatch(r'https://untitledcharts\.com/levels/UnCh-[0-9a-f]{32}', raw, re.I):
+      updates.append({'range': f'M{i}', 'values': [['Unknown']]})
+      continue
+    time.sleep(DELAY)
+    values = fetch_level(raw, xx=True)
+    if values == EMPTY or values[0] == '-' or not str(values[10]).startswith('https://'):
+      # Keep prior private metadata, but never publish stale visibility.
+      updates.append({'range': f'M{i}', 'values': [['Unknown']]})
+      continue
+    updates.append({'range': f'D{i}:U{i}', 'values': [values]})
+    if str(values[9]).strip().lower() == 'public':
+      confirmed.add(i)
+  if updates:
+    private.batch_update(updates, value_input_option='RAW')
+  # Read calculated values after refresh. Only rows with freshly confirmed
+  # public visibility may cross the workbook boundary.
+  refreshed = private.get('A2:DS', value_render_option='UNFORMATTED_VALUE')
+  records = []
+  for i, row in enumerate(refreshed, 2):
+    if i in confirmed and len(row) >= 13 and is_x(row[0]) and str(row[12]).lower() == 'public':
+      # Revalidate the identity and URL against the row originally fetched.
+      if str(row[0]) == str(rows[i-2][0]) and str(row[2]).strip().rstrip('/') == str(rows[i-2][2]).strip().rstrip('/'):
+        records.append(row)
+  mirror_public_rows(public_ws, records)
+  print(f'XX! custom source synchronized: {len(records)} public chart rows.')
+
+
+def mirror_public_rows(ws, records):
+  existing = ws.get('A2:C', value_render_option='UNFORMATTED_VALUE')
+  slots = [i for i, row in enumerate(existing, 2) if row and is_x(row[0])]
+  if not records and not slots:
+    return
+  occupied = {i for i, row in enumerate(existing, 2) if row and (row[0] or (len(row) > 2 and row[2])) and not is_x(row[0])}
+  free = iter(i for i in range(2, max(ws.row_count, len(existing)+1)+len(records)+1) if i not in occupied and i not in slots)
+  targets = slots[:len(records)]
+  targets.extend(next(free) for _ in range(len(records)-len(targets)))
+  high = max(targets + slots)
+  if high > ws.row_count:
+    ws.add_rows(high-ws.row_count)
+  # Raw catalog uses live formulas over this tab; these rows are a derived
+  # public mirror. Preserve the existing normal rows and all formula anchors.
+  template = ws.get('A3:DS3', value_render_option='FORMULA')[0]
+  anchors = ws.get('A1:DS1', value_render_option='FORMULA')[0]
+  spill = {i for i, val in enumerate(anchors) if str(val).startswith('=')}
+  row_formulas = {i: str(val) for i, val in enumerate(template) if str(val).startswith('=') and i not in spill}
+  requests = []
+  def grid(r, start=0, end=123):
+    return {'sheetId': ws.id, 'startRowIndex': r-1, 'endRowIndex': r, 'startColumnIndex': start, 'endColumnIndex': end}
+  def cell(value):
+    if value == '' or value is None:
+      return {}
+    if isinstance(value, bool):
+      return {'userEnteredValue': {'boolValue': value}}
+    if isinstance(value, (int, float)):
+      return {'userEnteredValue': {'numberValue': value}}
+    return {'userEnteredValue': {'stringValue': str(value)}}
+  def write_row(rownum, record):
+    values = {}
+    for c in range(123):
+      if c in spill:
+        continue
+      if c in row_formulas:
+        # Row-local formulas are filled using their destination row.
+        values[c] = {'userEnteredValue': {'formulaValue': re.sub(r'\$J3\b', f'$J{rownum}', row_formulas[c])}}
+      elif c-1 in row_formulas and record and len(record) > c-1 and str(record[c-1]).lower() == 'auto':
+        values[c] = {}
+      else:
+        values[c] = cell(record[c] if c < len(record) else '')
+    for start in sorted(values):
+      if start-1 in values:
+        continue
+      end = start+1
+      while end in values:
+        end += 1
+      requests.append({'updateCells': {'range': grid(rownum, start, end), 'rows': [{'values': [values[c] for c in range(start, end)]}], 'fields': 'userEnteredValue'}})
+  for rownum, record in zip(targets, records):
+    if rownum not in slots:
+      for paste in ('PASTE_FORMAT', 'PASTE_DATA_VALIDATION'):
+        requests.append({'copyPaste': {'source': grid(3), 'destination': grid(rownum), 'pasteType': paste, 'pasteOrientation': 'NORMAL'}})
+    write_row(rownum, record)
+  for rownum in slots[len(records):]:
+    write_row(rownum, [])
+  # Batch atomically: revoked rows and new public rows change together.
+  if requests:
+    ws.spreadsheet.batch_update({'requests': requests})
+
+
 def CUSTOM():
   print('=== CUSTOM() started ===')
   scopes = [
@@ -324,9 +454,9 @@ def CUSTOM():
         SERVICE_ACCOUNT, scopes=scopes
     )
 
-  ws = (
-      gspread.authorize(creds).open_by_key(SPREADSHEET_ID).worksheet(SHEET_NAME)
-  )
+  client = gspread.authorize(creds)
+  ws = client.open_by_key(SPREADSHEET_ID).worksheet(SHEET_NAME)
+  sync_xx(client, ws)
 
   col_a = ws.col_values(1)
   col_c = ws.col_values(3)
@@ -349,7 +479,7 @@ def CUSTOM():
   for i, raw in enumerate(cleaned_urls):
     row = i + 2
     song_id = ids[i].strip() if i < len(ids) else '-'
-    if not raw:
+    if not raw or is_x(song_id):
       continue
 
     if not is_url(raw):
@@ -387,6 +517,8 @@ if __name__ == '__main__':
     import traceback
 
     traceback.print_exc()
+    if IS_GITHUB_ACTIONS:
+      raise
   finally:
     if not IS_GITHUB_ACTIONS:
       input('Press Enter to exit...')
