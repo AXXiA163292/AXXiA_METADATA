@@ -4,7 +4,7 @@ import re
 import unittest
 
 tree = ast.parse(pathlib.Path(__file__).with_name('custom.py').read_text())
-functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('is_x', 'mirror_public_rows')]
+functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('is_x', 'mirror_public_rows', 'public_xx_visibility')]
 scope = {'re': re}
 exec(compile(ast.Module(body=functions, type_ignores=[]), 'custom.py', 'exec'), scope)
 
@@ -36,6 +36,17 @@ class CustomSplitTests(unittest.TestCase):
     def test_prefix(self):
         self.assertTrue(scope['is_x']('x001'))
         self.assertFalse(scope['is_x']('60001'))
+    def test_public_only(self):
+        row = ['-'] * 18
+        row[0] = 'chart-id'
+        row[10] = 'https://example.test/cover'
+        for visibility in ('Unlisted', 'Private', 'Unknown', '-', ''):
+            row[9] = visibility
+            self.assertFalse(scope['public_xx_visibility'](row))
+        row[9] = 'Public'
+        self.assertTrue(scope['public_xx_visibility'](row))
+        row[0] = '-'
+        self.assertFalse(scope['public_xx_visibility'](row))
     def test_revoke_only_mirror(self):
         ws = FakeSheet()
         scope['mirror_public_rows'](ws, [])

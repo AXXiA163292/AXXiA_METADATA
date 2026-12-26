@@ -327,6 +327,10 @@ def is_x(song_id):
   return str(song_id or '').strip().upper().startswith('X')
 
 
+def public_xx_visibility(values):
+  return len(values) == 18 and values[0] != '-' and str(values[9]).strip().lower() == 'public' and str(values[10]).startswith('https://')
+
+
 def sync_xx(client, public_ws):
   # Private source is never fetched through a public CSV URL.
   private = client.open_by_key(XX_SPREADSHEET_ID).worksheet(XX_SHEET_NAME)
@@ -361,7 +365,7 @@ def sync_xx(client, public_ws):
       updates.append({'range': f'M{i}', 'values': [['Unknown']]})
       continue
     updates.append({'range': f'D{i}:U{i}', 'values': [values]})
-    if str(values[9]).strip().lower() == 'public':
+    if public_xx_visibility(values):
       confirmed.add(i)
   if updates:
     private.batch_update(updates, value_input_option='RAW')
@@ -373,7 +377,10 @@ def sync_xx(client, public_ws):
     if i in confirmed and len(row) >= 13 and is_x(row[0]) and str(row[12]).lower() == 'public':
       # Revalidate the identity and URL against the row originally fetched.
       if str(row[0]) == str(rows[i-2][0]) and str(row[2]).strip().rstrip('/') == str(rows[i-2][2]).strip().rstrip('/'):
-        records.append(row)
+        record = list(row) + [''] * max(0, 123-len(row))
+        if all(str(record[c]).strip() in ('','-') for c in (32,33,34)):
+          record[34] = record[4]
+        records.append(record)
   mirror_public_rows(public_ws, records)
   print(f'XX! custom source synchronized: {len(records)} public chart rows.')
 
@@ -456,7 +463,16 @@ def CUSTOM():
 
   client = gspread.authorize(creds)
   ws = client.open_by_key(SPREADSHEET_ID).worksheet(SHEET_NAME)
-  sync_xx(client, ws)
+  sync_error = False
+  try:
+    sync_xx(client, ws)
+  except Exception:
+    sync_error = True
+    print('XX! chart synchronization failed. Continuing normal custom updates.')
+    try:
+      mirror_public_rows(ws, [])
+    except Exception:
+      print('Could not clear stale XX! public mirror. Inspect sheet access.')
 
   col_a = ws.col_values(1)
   col_c = ws.col_values(3)
@@ -465,6 +481,8 @@ def CUSTOM():
 
   if not urls:
     print('No data in column C.')
+    if sync_error:
+      raise RuntimeError('XX! custom synchronization failed.')
     return
 
   cleaned_urls = [(raw or '').strip().rstrip('/') for raw in urls]
@@ -508,6 +526,8 @@ def CUSTOM():
     )
 
   print(f'=== Done. {len(updates)} rows written. ===')
+  if sync_error:
+    raise RuntimeError('XX! custom synchronization failed.')
 
 
 if __name__ == '__main__':
