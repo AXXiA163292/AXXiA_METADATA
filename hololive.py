@@ -161,6 +161,8 @@ def main():
     assets={(x['music_id'],MODES[x['data']['difficultyType'].split('_')[-1].lower()]):x['data']['chartAssetId'] for x in db('MusicDifficulty')}
     ruby={x['id']:x['data'].get('text','') for x in request('https://raw.githubusercontent.com/HolodoriDB/holodori-db-jpn-diff/main/LangMusic_Jpn.json')}
     catalog=charts()
+    if header[0]=='musicId' and all(v.get('title')==sid for sid,v in old.items()):
+        old={}  # Legacy rows are sequential placeholders, including nonexistent IDs.
     print('Songs',len(catalog),'levels',sum(map(len,catalog.values())),flush=True)
     if len(catalog)<200 or set(old)-catalog.keys() or any(len(v)!=4 for v in catalog.values()):
         raise ValueError('Incomplete catalog, keeping previous data')
