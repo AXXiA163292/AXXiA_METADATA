@@ -466,9 +466,12 @@ def CUSTOM():
   sync_error = False
   try:
     sync_xx(client, ws)
-  except Exception:
+  except Exception as exc:
     sync_error = True
-    print('XX! chart synchronization failed. Continuing normal custom updates.')
+    # Do not log private chart URLs or response bodies.
+    status = getattr(getattr(exc, 'response', None), 'status_code', None)
+    reason = str(exc) if isinstance(exc, RuntimeError) and str(exc) in ('Custom source headers differ; refusing to publish.', 'XX! workbook must have Restricted general access before processing X charts.') else type(exc).__name__
+    print(f'XX! chart synchronization failed: {reason}; HTTP status: {status}. Continuing normal custom updates.', flush=True)
     try:
       mirror_public_rows(ws, [])
     except Exception:
