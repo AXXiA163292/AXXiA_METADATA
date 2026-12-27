@@ -1,0 +1,21 @@
+name: Hololive catalog
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['hololive.py','test_hololive.py','.github/workflows/hololive.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install requests gspread
+      - run: python test_hololive.py
