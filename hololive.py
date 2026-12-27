@@ -1,549 +1,183 @@
-
+"""One row per playable Hololive Dreams song. Store media references only."""
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from urllib.parse import urljoin
+import json
 import os
 import re
-import json
-import asyncio
-from pathlib import Path
-from urllib.parse import urljoin
+import time
+from chart_metadata import BOOK, fetch, unpack, measure, timeline, CATEGORIES
 
-import gspread
-from google.oauth2.service_account import Credentials
-from playwright.async_api import async_playwright, TimeoutError as PlaywrightTimeoutError
+HOST = 'https://sonolus.holodori.best'
+LEVELS = HOST + '/sonolus/levels/'
+MODES = {'easy':'ez','normal':'nm','hard':'hr','expert':'ex'}
+LANGS = dict(jp='ja',tc='zht',en='en',kr='ko',cn='zhs',id='id')
+CREDITS = ['creatorArtist','lyricist','composer','arranger']
+METRICS = ['TotalNoteCount','LastNoteSeconds','BpmMin','BpmMax',*[k[0].upper()+k[1:] for k in CATEGORIES],
+           *[f'Skill{i}Start' for i in range(1,7)]]
+HEADERS = ['id','seq','jacket','jacketUrl','displayTitle',*['title_'+k for k in LANGS],
+           'romanizedTitle','pronunciation_jp','searchAliases',
+           *[x for field in CREDITS for x in ['display'+field[0].upper()+field[1:],*[field+'_'+k for k in LANGS]]],
+           'assetbundleName','unit','gameLength','songSeconds','releaseDate','publishedAt','type','singerType',
+           'characterIds','releaseType','hasMv','mvUrl','audioLink','chorusStart','chorusEnd',
+           'pageUrl','engine','engineVersion','scoreCoefficientPermil','isHighestScoreRatingTarget',
+           *[d+k for d in MODES.values() for k in ['PlayLevel',*METRICS,'Constant','LevelLink','ChartUrl','ChartAssetId']]]
 
-SPREADSHEET_ID = "1Fpp_sJbGjuKxUAcWhZOM1YqHJJrUHTWE56lO4dthhak"
-WORKSHEET_NAME = "holodori"
+def request(url,limit=8000000):
+    for attempt in range(3):
+        try: return unpack(fetch(url,limit))
+        except Exception:
+            if attempt==2: raise
+            time.sleep(2**attempt)
 
-BASE_URL = "https://holodori.best"
-SONGS_URL = f"{BASE_URL}/songs"
+def db(name):
+    for root in ('https://raw.githubusercontent.com/HolodoriDB/holodori-db-eng-diff/main/',
+                 'https://raw.githubusercontent.com/HolodoriDB/holodori-db-eng-diff/master/'):
+        try: return unpack(fetch(root+name+'.json',8000000))
+        except Exception: continue
+    raise RuntimeError('No master data for '+name)
 
-HEADLESS = True
-DETAIL_CONCURRENCY = 5
-PAGE_TIMEOUT = 30000
-SCROLL_DELAY = 1
-MAX_STABLE_ROUNDS = 5
-MAX_SCROLL_ROUNDS = 100
+def localize(value):
+    if not value: return {}
+    if value.startswith('##LOCALIZE:'): return json.loads(value.removeprefix('##LOCALIZE:'))
+    return {'en':value}
 
-DIFFICULTIES = ["easy", "normal", "hard", "expert"]
+def reference(level):
+    return round(level*(1.04+((level-23)/22)**2),1)
 
-HEADERS = [
-    "musicId", "title", "artist", "composer", "lyricist",
-    "arranger", "duration", "releaseDate", "jacketUrl",
-    "audioUrl", "hasMv", "pageUrl",
-    "ezPlayLevel", "ezTotalNoteCount", "ezChartUrl",
-    "normalPlayLevel", "normalTotalNoteCount", "normalChartUrl",
-    "hardPlayLevel", "hardTotalNoteCount", "hardChartUrl",
-    "expertPlayLevel", "expertTotalNoteCount", "expertChartUrl",
-]
+def parse_level(item):
+    match=re.fullmatch(r'holodori-(m[0-9]+)-(easy|normal|hard|expert)',item['name'])
+    if not match or item['engine']['name']!='holodori': raise ValueError('Unrecognized Holodori level '+item['name'])
+    return match[1],MODES[match[2]]
 
+def charts():
+    first=request(LEVELS+'list')
+    pages=first['pageCount']
+    if not 1<=pages<=300: raise ValueError('Invalid page count')
+    result=defaultdict(dict)
+    for page in range(pages):
+        data=request(LEVELS+'list?page='+str(page)) if page else first
+        if data['pageCount']!=pages or not data['items']: raise ValueError('Catalog changed during sync')
+        for item in data['items']:
+            sid,d=parse_level(item)
+            if d in result[sid]: raise ValueError('Duplicate level '+item['name'])
+            result[sid][d]=item
+    return result
 
-def get_client():
-    raw = os.environ.get("GCP_SA_KEY")
-    scopes = [
-        "https://www.googleapis.com/auth/spreadsheets",
-        "https://www.googleapis.com/auth/drive",
-    ]
+def analyze(url):
+    if not url.startswith(LEVELS+'holodori-'): raise ValueError('Unexpected chart server')
+    level=request(url)
+    metrics=measure(level)
+    for e in level['entities']:
+        if e['archetype']=='SkillActivationLine': e['archetype']='Skill'
+    marks=timeline(level)[1].get('Skill',[])
+    for i,(start,_) in enumerate(marks,1): metrics[f'skill{i}Start']=round(start,4)
+    return {k:metrics[k[0].lower()+k[1:]] for k in METRICS if k[0].lower()+k[1:] in metrics}
 
-    if raw:
-        credentials = Credentials.from_service_account_info(
-            json.loads(raw), scopes=scopes
-        )
-    else:
-        credentials = Credentials.from_service_account_file(
-            str(Path(__file__).resolve().parent / "service_account.json"),
-            scopes=scopes,
-        )
-
-    return gspread.authorize(credentials)
-
-
-def clean(value):
-    return re.sub(r"\s+", " ", str(value or "")).strip()
-
-
-def absolute(value, base):
-    if not value:
-        return ""
-
-    value = clean(value)
-
-    if value.startswith(("data:", "javascript:", "#")):
-        return ""
-
-    return urljoin(base, value)
-
-
-def empty_difficulties():
-    return {
-        name: {"level": "", "notes": "", "chart": ""}
-        for name in DIFFICULTIES
-    }
-
-
-def normalize_difficulty(value):
-    value = clean(value).casefold()
-
-    for name in DIFFICULTIES:
-        if name in value:
-            return name
-
-    aliases = {
-        "ez": "easy",
-        "nm": "normal",
-        "hr": "hard",
-        "ex": "expert",
-    }
-
-    return aliases.get(value, "")
-
-
-async def parse_listing_row(row):
-    return await row.evaluate("""element => {
-        const title = element.querySelector('.song-row-title');
-        const jacket = element.querySelector('img.song-row-jacket');
-        const duration = element.querySelector('.song-row-length');
-        const href = element.getAttribute('href') || '';
-        const match = href.match(/\\/songs\\/([^/?#]+)/);
-
-        return {
-            id: match ? match[1] : '',
-            href,
-            title: title
-                ? (title.getAttribute('title') || title.textContent || '').trim()
-                : '',
-            jacket: jacket
-                ? (
-                    jacket.getAttribute('src') ||
-                    jacket.getAttribute('data-src') ||
-                    jacket.getAttribute('data-lazy-src') ||
-                    ''
-                )
-                : '',
-            duration: duration ? duration.textContent.trim() : '',
-            levels: [...element.querySelectorAll('.song-diffs .diff-circle')]
-                .map(el => el.textContent.trim())
-        };
-    }""")
-
-
-async def discover_songs(page):
-    print(f"Opening {SONGS_URL}")
-
-    await page.goto(
-        SONGS_URL,
-        wait_until="domcontentloaded",
-        timeout=PAGE_TIMEOUT,
-    )
-
-    try:
-        await page.locator(".song-row").first.wait_for(
-            state="attached",
-            timeout=PAGE_TIMEOUT,
-        )
-    except PlaywrightTimeoutError:
-        print("No song rows found.")
-        return []
-
-    previous_count = -1
-    stable_rounds = 0
-
-    for round_number in range(MAX_SCROLL_ROUNDS):
-        count = await page.locator(".song-row").count()
-        print(f"Scroll {round_number + 1}: {count} songs")
-
-        if count == previous_count:
-            stable_rounds += 1
+def song(sid,levels,music,assets,old):
+    item=levels.get('ex') or next(iter(levels.values()))
+    info=request(LEVELS+item['name'])
+    desc=info.get('description','')
+    title=localize(item['title'])
+    row={'id':sid,'seq':music.get('order',''),'displayTitle':title.get('en') or title.get('ja'),
+         'pageUrl':'https://holodori.best/songs/'+sid,'engine':item['engine']['name'],'engineVersion':item['engine']['version'],
+         'jacketUrl':urljoin(HOST,item['cover']['url']),'audioLink':urljoin(HOST,item['bgm']['url']),
+         'unit':'Hololive','assetbundleName':music.get('jacketAssetId','')}
+    if not row['displayTitle'] or row['displayTitle']==sid: raise ValueError('No localized title '+sid)
+    for k,lang in LANGS.items(): row['title_'+k]=title.get(lang,'')
+    for field in CREDITS:
+        if field=='creatorArtist': obj=localize(item.get('artists'))
         else:
-            stable_rounds = 0
-            previous_count = count
-
-        if stable_rounds >= MAX_STABLE_ROUNDS:
-            break
-
-        await page.evaluate(
-            "() => window.scrollTo(0, document.documentElement.scrollHeight)"
-        )
-        await page.wait_for_timeout(int(SCROLL_DELAY * 1000))
-
-    await page.wait_for_timeout(1000)
-
-    locator = page.locator(".song-row")
-    count = await locator.count()
-    songs = {}
-
-    for index in range(count):
-        try:
-            item = await parse_listing_row(locator.nth(index))
-        except Exception as error:
-            print(f"Could not parse row {index}: {error}")
-            continue
-
-        music_id = clean(item["id"])
-        title = clean(item["title"])
-
-        if not music_id or not title:
-            continue
-
-        difficulties = empty_difficulties()
-
-        for difficulty, level in zip(DIFFICULTIES, item["levels"]):
-            difficulties[difficulty]["level"] = clean(level)
-
-        songs[music_id] = {
-            "id": music_id,
-            "title": title,
-            "artist": "",
-            "composer": "",
-            "lyricist": "",
-            "arranger": "",
-            "duration": clean(item["duration"]),
-            "releaseDate": "",
-            "jacketUrl": absolute(item["jacket"], SONGS_URL),
-            "audioUrl": "",
-            "hasMv": "",
-            "pageUrl": absolute(item["href"], SONGS_URL),
-            "difficulties": difficulties,
-        }
-
-    result = list(songs.values())
-    print(f"Discovered {len(result)} unique songs.")
-    return result
-
-
-def bot_wall(text):
-    text = clean(text).casefold()
-
-    return any(term in text for term in [
-        "verify you are human",
-        "checking your browser",
-        "access denied",
-        "captcha",
-        "security check",
-        "are you a robot",
-    ])
-
-
-async def extract_detail_data(page, music):
-    result = {
-        "artist": "",
-        "composer": "",
-        "lyricist": "",
-        "arranger": "",
-        "duration": "",
-        "releaseDate": "",
-        "audioUrl": "",
-        "hasMv": "",
-        "difficulties": empty_difficulties(),
-    }
-
-    body_text = await page.locator("body").inner_text(timeout=10000)
-
-    if bot_wall(body_text):
-        print(f"Bot check blocked detail page: {music['id']}")
-        return result
-
-    dom_data = await page.evaluate("""() => {
-        const normalize = value =>
-            (value || '').replace(/\\s+/g, ' ').trim();
-
-        const metadata = {};
-
-        const add = (key, value) => {
-            key = normalize(key).replace(/:$/, '').toLowerCase();
-            value = normalize(value);
-
-            if (key && value && !metadata[key]) {
-                metadata[key] = value;
-            }
-        };
-
-        document.querySelectorAll('dt').forEach(dt => {
-            const dd = dt.nextElementSibling;
-            if (dd && dd.tagName.toLowerCase() === 'dd') {
-                add(dt.textContent, dd.textContent);
-            }
-        });
-
-        document.querySelectorAll('tr').forEach(tr => {
-            const cells = [...tr.querySelectorAll('th,td')];
-            if (cells.length >= 2) {
-                add(cells[0].textContent, cells[1].textContent);
-            }
-        });
-
-        const links = [...document.querySelectorAll('a[href]')].map(a => ({
-            href: a.href,
-            text: normalize(a.textContent)
-        }));
-
-        const media = [
-            ...document.querySelectorAll('audio[src], audio source[src]')
-        ].map(el => el.src).filter(Boolean);
-
-        const difficultyElements = [
-            ...document.querySelectorAll(
-                '[class*="difficulty"], [class*="chart"], ' +
-                '[class*="diff"], [class*="note"]'
-            )
-        ].map(el => ({
-            text: normalize(el.innerText),
-            className: String(el.className || '')
-        })).filter(el => el.text);
-
-        return {metadata, links, media, difficultyElements};
-    }""")
-
-    metadata = dom_data["metadata"]
-
-    def find_field(*labels):
-        for key, value in metadata.items():
-            if any(label in key for label in labels):
-                return clean(value)
-        return ""
-
-    result["artist"] = find_field("artist", "vocal")
-    result["composer"] = find_field("composer", "music")
-    result["lyricist"] = find_field("lyricist", "lyrics")
-    result["arranger"] = find_field("arranger", "arrangement")
-    result["duration"] = find_field("duration", "length") or music["duration"]
-    result["releaseDate"] = find_field("release date", "released", "release")
-
-    if dom_data["media"]:
-        result["audioUrl"] = absolute(dom_data["media"][0], music["pageUrl"])
-    else:
-        for link in dom_data["links"]:
-            href = link["href"]
-
-            if re.search(r"\.(mp3|ogg|wav|m4a|aac|flac)(?:\?|$)", href, re.I):
-                result["audioUrl"] = absolute(href, music["pageUrl"])
-                break
-
-    lower_text = body_text.casefold()
-
-    if re.search(r"\b(no mv|without mv|mv unavailable)\b", lower_text):
-        result["hasMv"] = "FALSE"
-    elif re.search(r"\b(mv|music video|3dmv|2dmv)\b", lower_text):
-        result["hasMv"] = "TRUE"
-
-    # Parse difficulty cards and note counts from actual visible DOM.
-    for item in dom_data["difficultyElements"]:
-        text = clean(item["text"])
-        class_name = clean(item["className"]).casefold()
-
-        difficulty = normalize_difficulty(class_name)
-
-        if not difficulty:
-            difficulty = normalize_difficulty(text)
-
-        if not difficulty:
-            continue
-
-        level_match = re.search(
-            r"\b(?:level|lv\.?)\s*[:#]?\s*(\d{1,2})\b",
-            text,
-            re.I,
-        )
-
-        notes_match = re.search(
-            r"\b([\d,]+)\s*(?:notes?|combos?)\b",
-            text,
-            re.I,
-        )
-
-        if level_match:
-            result["difficulties"][difficulty]["level"] = level_match.group(1)
-
-        if notes_match:
-            result["difficulties"][difficulty]["notes"] = (
-                notes_match.group(1).replace(",", "")
-            )
-
-    # Text fallback for layouts that do not expose dedicated difficulty cards.
-    normalized_text = clean(body_text)
-
-    patterns = [
-        r"(\d{1,2})\s*(Easy|Normal|Hard|Expert)\s*([\d,]+)\s*(?:notes?|combos?)",
-        r"(Easy|Normal|Hard|Expert)\s*(\d{1,2})\s*([\d,]+)\s*(?:notes?|combos?)",
-    ]
-
-    for pattern in patterns:
-        for match in re.finditer(pattern, normalized_text, re.I):
-            groups = match.groups()
-
-            if groups[0].isdigit():
-                level, name, notes = groups
-            else:
-                name, level, notes = groups
-
-            difficulty = normalize_difficulty(name)
-
-            if not difficulty:
-                continue
-
-            current = result["difficulties"][difficulty]
-
-            if not current["level"]:
-                current["level"] = level
-
-            if not current["notes"]:
-                current["notes"] = notes.replace(",", "")
-
-    # Only use chart links that actually exist in the page.
-    for link in dom_data["links"]:
-        combined = f"{link['href']} {link['text']}".casefold()
-
-        difficulty = normalize_difficulty(combined)
-
-        if not difficulty:
-            continue
-
-        if re.search(r"\b(chart|score|difficulty|譜面)\b", combined):
-            result["difficulties"][difficulty]["chart"] = absolute(
-                link["href"], music["pageUrl"]
-            )
-
-    return result
-
-
-async def enrich_song(context, semaphore, music):
-    async with semaphore:
-        page = await context.new_page()
-
-        try:
-            await page.goto(
-                music["pageUrl"],
-                wait_until="domcontentloaded",
-                timeout=PAGE_TIMEOUT,
-            )
-
-            await page.wait_for_timeout(500)
-
-            details = await extract_detail_data(page, music)
-
-            for field in [
-                "artist", "composer", "lyricist", "arranger",
-                "duration", "releaseDate", "audioUrl", "hasMv",
-            ]:
-                if details.get(field):
-                    music[field] = details[field]
-
-            for difficulty in DIFFICULTIES:
-                for field in ["level", "notes", "chart"]:
-                    value = details["difficulties"][difficulty][field]
-
-                    if value:
-                        music["difficulties"][difficulty][field] = value
-
-            print(f"Processed {music['id']}: {music['title']}")
-
-        except PlaywrightTimeoutError:
-            print(f"Timeout: {music['id']}")
-
-        except Exception as error:
-            print(f"Error on {music['id']}: {error}")
-
-        finally:
-            await page.close()
-
-    return music
-
-
-def to_output_row(music):
-    row = [
-        music["id"],
-        music["title"],
-        music["artist"] or "-",
-        music["composer"] or "-",
-        music["lyricist"] or "-",
-        music["arranger"] or "-",
-        music["duration"] or "-",
-        music["releaseDate"] or "-",
-        music["jacketUrl"] or "-",
-        music["audioUrl"] or "-",
-        music["hasMv"] or "-",
-        music["pageUrl"] or "-",
-    ]
-
-    for difficulty in DIFFICULTIES:
-        data = music["difficulties"][difficulty]
-
-        row.extend([
-            data["level"] or "-",
-            data["notes"] or "-",
-            data["chart"] or "-",
-        ])
-
+            marker='#'+field.upper()+':#SEPARATOR_COLON:'
+            obj=localize(next((x[len(marker):] for x in desc.splitlines() if x.startswith(marker)),''))
+        row['display'+field[0].upper()+field[1:]]=obj.get('en') or obj.get('ja','')
+        for k,lang in LANGS.items(): row[field+'_'+k]=obj.get(lang,'')
+    aliases=next((x[3:] for x in desc.splitlines() if x.startswith('##:')),'')
+    row['searchAliases']=aliases
+    if music:
+        secs=int(music.get('playingSeconds',0))
+        if secs: row.update(songSeconds=secs,gameLength=f'{secs//60:02}:{secs%60:02}')
+        if music.get('startTime'):
+            stamp=int(music['startTime'])
+            row.update(publishedAt=str(stamp),releaseDate=datetime.fromtimestamp(stamp/1000,timezone.utc).date().isoformat())
+        for field,key in [('type','categoryType'),('releaseType','releaseType'),('singerType','musicSingerType')]:
+            row[field]=music.get(key,'').split('_TYPE_')[-1].replace('_',' ').title()
+        row.update(characterIds=','.join(music.get('characterIds',[])),mvUrl=music.get('mvUrl',''),
+                   hasMv='Yes' if music.get('mvUrl') else 'No',scoreCoefficientPermil=music.get('liveScoreCoefficientPermil',''),
+                   isHighestScoreRatingTarget=str(music.get('isHighestScoreRatingTarget',False)).lower())
+        for k in ('chorusStart','chorusEnd'):
+            if k+'Millisecond' in music: row[k]=music[k+'Millisecond']/1000
+    for d,chart in levels.items():
+        url=urljoin(HOST,chart['data']['url'])
+        level=chart['rating']
+        if not 0<level<=60: raise ValueError('Bad level')
+        row[d+'PlayLevel']=level
+        row[d+'Constant']=reference(level)
+        row[d+'LevelLink']=HOST+'/levels/'+chart['name']
+        row[d+'ChartUrl']=url
+        row[d+'ChartAssetId']=assets.get((sid,d),'')
+        if old.get(d+'ChartUrl')==url and old.get(d+'PlayLevel')==level and old.get(d+'TotalNoteCount') and datetime.now(timezone.utc).weekday()!=6:
+            stats={k:old.get(d+k,'') for k in METRICS}
+        else: stats=analyze(url)
+        row.update({d+k:v for k,v in stats.items()})
     return row
 
+def publish(book,sheet,rows):
+    # All values, sizes and styling change in one Sheets transaction.
+    n=len(rows)+1
+    grid={'sheetId':sheet.id,'startRowIndex':0,'endRowIndex':n,'startColumnIndex':0,'endColumnIndex':len(HEADERS)}
+    template=book.worksheet('METADATA_RAW')
+    src=book.fetch_sheet_metadata(params={'includeGridData':'true','ranges':'METADATA_RAW!A1:G3','fields':'sheets(data(rowMetadata(pixelSize),columnMetadata(pixelSize)))'})['sheets'][0]['data'][0]
+    def cell(value):
+        if value=='': return {}
+        return {'userEnteredValue':{'numberValue' if type(value) in (float,int) else 'stringValue':value}}
+    values=[{'values':[cell(k) for k in HEADERS]}]
+    for i,row in enumerate(rows,2):
+        data=[cell(row.get(k,'')) for k in HEADERS]
+        data[2]={'userEnteredValue':{'formulaValue':f'=IMAGE(D{i})'}}
+        values.append({'values':data})
+    requests=[{'updateSheetProperties':{'properties':{'sheetId':sheet.id,'gridProperties':{
+        'rowCount':max(n,sheet.row_count),'columnCount':len(HEADERS),'frozenRowCount':1,'frozenColumnCount':3}},
+        'fields':'gridProperties(rowCount,columnCount,frozenRowCount,frozenColumnCount)'}},
+        {'updateCells':{'range':dict(grid,endRowIndex=max(n,sheet.row_count)),'rows':values,'fields':'userEnteredValue'}},
+        {'copyPaste':{'source':dict(grid,sheetId=template.id),'destination':grid,'pasteType':'PASTE_FORMAT'}}]
+    for dim,limits in [('ROWS',[(0,1,0),(1,n,1)]),('COLUMNS',[(i,i+1,i) for i in range(7)])]:
+        for start,end,i in limits:
+            meta=src.get('rowMetadata' if dim=='ROWS' else 'columnMetadata',[])
+            if i>=len(meta) or not meta[i].get('pixelSize'): continue
+            requests.append({'updateDimensionProperties':{'range':{'sheetId':sheet.id,'dimension':dim,'startIndex':start,'endIndex':end},
+                'properties':meta[i],'fields':'pixelSize'}})
+    book.batch_update({'requests':requests})
 
-def write_sheet(rows):
-    if not rows:
-        print("No songs found. Sheet unchanged.")
-        return
+def main():
+    import gspread
+    book=gspread.service_account_from_dict(json.loads(os.environ['GCP_SA_KEY'])).open_by_key(BOOK)
+    sheet=book.worksheet('hololive')
+    header,*body=sheet.get_all_values(value_render_option='UNFORMATTED_VALUE',pad_values=False)
+    if header!=HEADERS and header[:3]!=['musicId','title','artist']: raise ValueError('Unexpected sheet schema')
+    old={x[0]:dict(zip(header,x)) for x in body if x and x[0]}
+    music={x['id']:x['data'] for x in db('Music')}
+    assets={(x['music_id'],MODES[x['data']['difficultyType'].split('_')[-1].lower()]):x['data']['chartAssetId'] for x in db('MusicDifficulty')}
+    ruby={x['id']:x['data'].get('text','') for x in request('https://raw.githubusercontent.com/HolodoriDB/holodori-db-jpn-diff/main/LangMusic_Jpn.json')}
+    catalog=charts()
+    print('Songs',len(catalog),'levels',sum(map(len,catalog.values())),flush=True)
+    if len(catalog)<200 or set(old)-catalog.keys() or any(len(v)!=4 for v in catalog.values()):
+        raise ValueError('Incomplete catalog, keeping previous data')
+    def build(sid):
+        row=song(sid,catalog[sid],music.get(sid,{}),assets,old.get(sid,{}))
+        row['pronunciation_jp']=ruby.get('la-music_title_ruby-'+sid,'')
+        if row['pronunciation_jp']:
+            import pykakasi
+            row['romanizedTitle']=''.join(w['hepburn'] for w in pykakasi.kakasi().convert(row['pronunciation_jp']))
+        return row
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        rows=list(pool.map(build,sorted(catalog)))
+    sample=next(r for r in rows if r['id']=='m0302')
+    assert sample['exPlayLevel']==29 and sample['exConstant']==32.3 and sample['title_jp']=='幽霊船戦'
+    print('Reference',sample['displayTitle'],sample['exTotalNoteCount'],sample['gameLength'])
+    print('Coverage',{k:sum(bool(r.get(k)) for r in rows) for k in ('title_jp','title_en','title_tc','title_cn','title_id','title_kr','songSeconds','displayComposer','audioLink','mvUrl')})
+    publish(book,sheet,rows)
+    print('Published',len(rows),'songs',len(HEADERS),'columns')
 
-    client = get_client()
-    spreadsheet = client.open_by_key(SPREADSHEET_ID)
-
-    try:
-        worksheet = spreadsheet.worksheet(WORKSHEET_NAME)
-    except gspread.WorksheetNotFound:
-        worksheet = spreadsheet.add_worksheet(
-            title=WORKSHEET_NAME,
-            rows=max(1000, len(rows) + 1),
-            cols=len(HEADERS),
-        )
-
-    worksheet.clear()
-
-    values = [HEADERS] + rows
-
-    for start in range(0, len(values), 500):
-        worksheet.update(
-            range_name=f"A{start + 1}",
-            values=values[start:start + 500],
-            value_input_option="RAW",
-        )
-
-    print(f"Wrote {len(rows)} songs to '{WORKSHEET_NAME}'.")
-
-
-async def main():
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=HEADLESS)
-
-        context = await browser.new_context(
-            viewport={"width": 1440, "height": 1000},
-            user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/131.0.0.0 Safari/537.36"
-            ),
-            locale="en-US",
-        )
-
-        listing_page = await context.new_page()
-
-        try:
-            songs = await discover_songs(listing_page)
-
-            if not songs:
-                print("No songs discovered. Sheet unchanged.")
-                return
-
-            semaphore = asyncio.Semaphore(DETAIL_CONCURRENCY)
-
-            enriched = await asyncio.gather(*[
-                enrich_song(context, semaphore, song)
-                for song in songs
-            ])
-
-            rows = [to_output_row(song) for song in enriched]
-            write_sheet(rows)
-
-        finally:
-            await listing_page.close()
-            await context.close()
-            await browser.close()
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+if __name__=='__main__': main()

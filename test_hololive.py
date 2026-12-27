@@ -13,8 +13,11 @@ def verify():
         raw=requests.get(src,timeout=25).content
         options=json.loads(gzip.decompress(raw) if raw[:2]==b'\x1f\x8b' else raw)['options']
         print('options',len(options),[(i,x['name']) for i,x in enumerate(options)])
-    for branch in ('main','master'):
-        r=requests.get('https://raw.githubusercontent.com/HolodoriDB/holodori-db-eng-diff/'+branch+'/Music.json',timeout=20)
-        print(branch,r.status_code,len(r.content),r.text[:50])
-    print('page 1',requests.get(base+'list?page=1',timeout=20).json()['items'][0]['name'])
+    from hololive import reference,analyze,parse_level,localize
+    assert parse_level(item)==('m0302','ex')
+    assert [reference(l) for l in range(27,31)]==[29,30.6,32.3,34.2]
+    assert len(localize(item['title']))>=6
+    stats=analyze(urljoin(base,item['data']['url']))
+    print(stats)
+    assert stats['BpmMin']==160 and stats['Skill1Start']==18
 if __name__=='__main__': verify()
