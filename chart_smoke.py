@@ -21,5 +21,8 @@ for num,target in [(696,115),(520,136),(375,108),(45,130),(552,151),(459,126),(4
         end=marks['FeverStart'][0][0]
         print('chance',num,target,[(x,y) for x in [0,.001,.1,.25,.5,.75,1,1.25,1.5,2] for y in [0,.001,.1,.25,.5,.75,1,1.25,1.5,2] if sum(start+x-1e-7<=t<=end-y+1e-7 for t,_,_ in notes)==target])
         out=measure(lvl,meta)
+        if num in [520,696]:
+            for i,(a,_) in enumerate(marks['Skill']):
+                print('edges',num,i,[(x,y,sum(a+x-1e-7<=t<=a+5-y+1e-7 for t,_,_ in notes)) for x,y in [(0,0),(.001,0),(0,.001),(0,.05),(.05,0),(.1,0),(0,.1)]])
         print(num,[(out[k+'Notes'],round(out[k+'Weight'],1)) for k in SEGMENTS if k!='feverChance'])
     except Exception as e: print(num,type(e).__name__,str(e)[:80])

@@ -72,7 +72,7 @@ def measure(level,meta=None,expected=None):
     def segment(key,start,end):
         result[key+'Start']=round(start,4)
         if not end or end<=start: return
-        selected=[w for t,_,w in notes if start+1e-7<t<=end+1e-7]
+        selected=[w for t,_,w in notes if start-1e-7<=t<=end+1e-7]
         result[key+'End']=round(end,4)
         result[key+'Seconds']=round(end-start,4)
         result[key+'Notes']=len(selected)
