@@ -6,3 +6,9 @@ assert [row[k] for k in ('tap','flick','trace','holdStart','holdEnd','holdTick',
 assert [row[f'skill{i}Notes'] for i in range(1,7)]==[56,31,41,48,46,48]
 assert [round(row[f'skill{i}Weight'],1) for i in range(1,7)]==[5.9,2.4,3.5,5.2,4.8,6.1]
 print('Reference validated',row)
+dream=official_chart(fetch('https://storage.pjsk.moe/storage/jp/music/music_score/0696_01/master.txt',5000000))
+stats=measure(dream,{'project_sekai':True},795)
+print('Dream Kiss',stats)
+assert [stats[f'skill{i}Notes'] for i in range(1,7)]==[37,32,33,40,49,42]
+assert [stats[k] for k in ('feverChanceNotes','feverNotes')]==[115,79]
+assert round(stats['feverWeight'],1)==11.5

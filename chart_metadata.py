@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 MODES = dict(zip(('ez','nm','hr','ex','ms','ap'), ('easy','normal','hard','expert','master','append')))
 SEGMENTS = [f'skill{i}' for i in range(1,7)] + ['feverChance','fever']
 FIELDS = ["source","songId","difficulty","chartKey","songSeconds","lastNoteSeconds","totalNoteCount","tap","flick","trace","holdStart","holdEnd","holdTick","hiddenTick","bpmMin","bpmMax","skill1Start","skill1End","skill1Seconds","skill1Notes","skill1Weight","skill2Start","skill2End","skill2Seconds","skill2Notes","skill2Weight","skill3Start","skill3End","skill3Seconds","skill3Notes","skill3Weight","skill4Start","skill4End","skill4Seconds","skill4Notes","skill4Weight","skill5Start","skill5End","skill5Seconds","skill5Notes","skill5Weight","skill6Start","skill6End","skill6Seconds","skill6Notes","skill6Weight","feverChanceStart","feverChanceEnd","feverChanceSeconds","feverChanceNotes","feverChanceWeight","feverStart","feverEnd","feverSeconds","feverNotes","feverWeight","version"]
-VERSION = 'v2'
+VERSION = 'v3'
 TAB = 'CHART_METADATA'
 BOOK = '1Fpp_sJbGjuKxUAcWhZOM1YqHJJrUHTWE56lO4dthhak'
 CATEGORIES = FIELDS[7:14]
@@ -22,7 +22,7 @@ def classify(name):
     if name == 'TransientHiddenTickNote': return 'hiddenTick', .1
     if not name.startswith(('Normal','Critical')) or not name.endswith('Note'): return None
     critical = name.startswith('Critical')
-    if 'Tick' in name: return 'holdTick', .1
+    if 'Tick' in name: return 'holdTick', .2 if critical else .1
     if 'Head' in name: kind = 'holdStart'
     elif 'Flick' in name: kind = 'flick'
     elif 'Trace' in name: kind = 'trace'
@@ -69,10 +69,10 @@ def measure(level,meta=None,expected=None):
                   bpmMin=min(tempos.values()),bpmMax=max(tempos.values()))
     if meta.get('music_time',0)>0: result['songSeconds']=meta['music_time']
     total=sum(x[2] for x in notes)
-    def segment(key,start,end):
+    def segment(key,start,end,weights=None):
         result[key+'Start']=round(start,4)
-        if not end or end<=start: return
-        selected=[w for t,_,w in notes if start-1e-7<=t<end-1e-7]
+        if end is None or end<start: return
+        selected=weights if weights is not None else [w for t,_,w in notes if start-1e-7<=t<end-1e-7]
         result[key+'End']=round(end,4)
         result[key+'Seconds']=round(end-start,4)
         result[key+'Notes']=len(selected)
@@ -83,10 +83,18 @@ def measure(level,meta=None,expected=None):
     active=marks.get('FeverStart',[])
     if len(chance)==len(active)==1 and chance[0][0]<active[0][0]:
         start,duration=active[0]
-        segment('feverChance',chance[0][0],start)
-        end=meta.get('fever_end_time') or (start+duration if duration else None)
-        if marks.get('FeverEnd'): end=marks['FeverEnd'][0][0]
-        segment('fever',start,end)
+        # MoeSekai chart stats display the whole charge interval but only
+        # its first 90% counts. Fever ends on the last eligible note.
+        begin=chance[0][0]
+        cutoff=begin+.9*(start-begin)
+        segment('feverChance',begin,start,[w for t,_,w in notes if begin-1e-7<=t<cutoff-1e-7])
+        if meta.get('project_sekai'):
+            active_notes=[(t,w) for t,_,w in notes if t>=start-1e-7][:len(notes)//10]
+            if active_notes: segment('fever',start,active_notes[-1][0],[w for _,w in active_notes])
+        else:
+            end=meta.get('fever_end_time') or (start+duration if duration else None)
+            if marks.get('FeverEnd'): end=marks['FeverEnd'][0][0]
+            segment('fever',start,end)
     return result
 
 def official_chart(raw):
@@ -117,9 +125,9 @@ def tasks(book,meta):
         if len(row)<5 or not row[0].isdigit() or not row[4].isdigit(): continue
         sid,diff=row[:2]
         mode=next((k for k,v in MODES.items() if v==diff),None)
-        if not mode or (sid,diff) not in meta: continue
+        if not mode: continue
         key=f'{sid}:{mode}:{row[4]}'
-        yield ('official',sid,mode,key),f'https://storage.pjsk.moe/storage/jp/music/music_score/{int(sid):04d}_01/{diff}.txt',meta[sid,diff],int(row[4])
+        yield ('official',sid,mode,key),f'https://storage.pjsk.moe/storage/jp/music/music_score/{int(sid):04d}_01/{diff}.txt',{**meta.get((sid,diff),{}),'project_sekai':True},int(row[4])
     aliases={v:k for k,v in MODES.items()} | {k:k for k in MODES} | {'mas':'ms','app':'ap','exp':'ex'}
     custom=book.worksheet('custom')
     columns=custom.batch_get(['A2:A','I2:J','M2:M','Q2:Q','AF2:AF'])
@@ -164,7 +172,7 @@ def main():
     if len(todo)<1000: raise RuntimeError('Incomplete master data')
     old={tuple(map(str,r[:4])):(i,r) for i,r in enumerate(rows[1:],2) if len(r)==len(FIELDS)}
     pending=[v for k,v in todo.items() if k not in old or old[k][1][-1]!=VERSION]
-    pending.sort(key=lambda t:(t[0][0]!='custom',list(('ms','ex','ap','hr','nm','ez')).index(t[0][2])))
+    pending.sort(key=lambda t:(t[0][1]!='696',t[0][0]!='custom',list(('ms','ex','ap','hr','nm','ez')).index(t[0][2])))
     print('Charts',len(todo),'pending',len(pending),flush=True)
     pos=len(rows)+1
     errors=Counter(); counts=Counter()
