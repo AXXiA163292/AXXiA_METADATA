@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['chart_metadata.py', 'test_chart_metadata.py', '.github/workflows/chart-metadata.yml']
+    paths: ['chart_smoke.py', 'chart_metadata.py', 'test_chart_metadata.py', '.github/workflows/chart-metadata.yml']
 permissions:
   contents: read
 jobs:
