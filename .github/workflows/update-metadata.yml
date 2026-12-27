@@ -44,6 +44,14 @@ jobs:
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
         run: python fandom.py
 
+      - name: Run Hololive Script
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          pip install pykakasi
+          python test_hololive.py
+          python -u hololive.py
+
       - name: Verify XX custom publication rules
         run: python test_custom_split.py
 
@@ -54,6 +62,7 @@ jobs:
 
 
       - name: Run Patterns Script
+        if: ${{ !cancelled() }}
         env:
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
         run: python patterns.py
