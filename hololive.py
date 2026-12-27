@@ -68,7 +68,11 @@ def charts():
 def analyze(url):
     if not url.startswith(LEVELS+'holodori-'): raise ValueError('Unexpected chart server')
     level=request(url)
-    metrics=measure(level)
+    try: metrics=measure(level)
+    except (ValueError, KeyError) as err:
+        from collections import Counter
+        print('Unmeasured chart',url,str(err),Counter(e['archetype'] for e in level['entities']))
+        return {}
     for e in level['entities']:
         if e['archetype']=='SkillActivationLine': e['archetype']='Skill'
     marks=timeline(level)[1].get('Skill',[])
@@ -179,6 +183,9 @@ def main():
     assert sample['exPlayLevel']==29 and sample['exConstant']==32.3 and sample['title_jp']=='幽霊船戦'
     print('Reference',sample['displayTitle'],sample['exTotalNoteCount'],sample['gameLength'])
     print('Coverage',{k:sum(bool(r.get(k)) for r in rows) for k in ('title_jp','title_en','title_tc','title_cn','title_id','title_kr','songSeconds','displayComposer','audioLink','mvUrl')})
+    missing=[(r['id'],d) for r in rows for d in MODES.values() if not r.get(d+'TotalNoteCount')]
+    print('No combo',len(missing),missing[:12])
+    if len(missing)>len(rows)//4: raise ValueError('Too many missing combos')
     publish(book,sheet,rows)
     print('Published',len(rows),'songs',len(HEADERS),'columns')
 
