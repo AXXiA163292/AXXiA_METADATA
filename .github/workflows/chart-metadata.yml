@@ -1,0 +1,21 @@
+name: Chart metadata
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['chart_metadata.py', 'test_chart_metadata.py', '.github/workflows/chart-metadata.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - run: python chart_smoke.py
