@@ -6,3 +6,20 @@ assert [row[k] for k in ('tap','flick','trace','holdStart','holdEnd','holdTick',
 assert [row[f'skill{i}Notes'] for i in range(1,7)]==[56,31,41,48,46,48]
 assert [round(row[f'skill{i}Weight'],1) for i in range(1,7)]==[5.9,2.4,3.5,5.2,4.8,6.1]
 print('Reference validated',row)
+
+# Compare segment edges across independent reference songs.
+from collections import Counter
+import json
+metas=json.loads(fetch('https://raw.githubusercontent.com/StarMoe-org/MoeSekai-Hub/main/data/music_meta/music_metas.json',24000000))
+for num,target in [(696,115),(520,136),(375,108),(45,130),(552,151),(459,126),(417,92)]:
+    try:
+        lvl=official_chart(fetch(f'https://storage.pjsk.moe/storage/jp/music/music_score/{num:04d}_01/master.txt',5000000))
+        meta=next(m for m in metas if m['music_id']==num and m['difficulty']=='master')
+        vals={}
+        src=open('chart_metadata.py').read().split("if __name__")[0]
+        exec(src.replace('selected=[w for t,_,w in notes if start-1e-7<=t<=end+1e-7]',"""if key=='feverChance':
+            print('chance',num,target,[(x,y) for x in [0,.001,.1,.25,.5,.75,1,1.25,1.5,2] for y in [0,.001,.1,.25,.5,.75,1,1.25,1.5,2] if sum(start+x-1e-7<=t<=end-y+1e-7 for t,_,_ in notes)==target])
+        selected=[w for t,_,w in notes if start+1e-7<t<=end+1e-7]"""),vals)
+        out=vals['measure'](lvl,meta)
+        print(num,[(out[k+'Notes'],round(out[k+'Weight'],1)) for k in vals['SEGMENTS'] if k!='feverChance'])
+    except Exception as e: print(type(e).__name__)
