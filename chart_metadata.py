@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 MODES = dict(zip(('ez','nm','hr','ex','ms','ap'), ('easy','normal','hard','expert','master','append')))
 SEGMENTS = [f'skill{i}' for i in range(1,7)] + ['feverChance','fever']
 FIELDS = ["source","songId","difficulty","chartKey","songSeconds","lastNoteSeconds","totalNoteCount","tap","flick","trace","holdStart","holdEnd","holdTick","hiddenTick","bpmMin","bpmMax","skill1Start","skill1End","skill1Seconds","skill1Notes","skill1Weight","skill2Start","skill2End","skill2Seconds","skill2Notes","skill2Weight","skill3Start","skill3End","skill3Seconds","skill3Notes","skill3Weight","skill4Start","skill4End","skill4Seconds","skill4Notes","skill4Weight","skill5Start","skill5End","skill5Seconds","skill5Notes","skill5Weight","skill6Start","skill6End","skill6Seconds","skill6Notes","skill6Weight","feverChanceStart","feverChanceEnd","feverChanceSeconds","feverChanceNotes","feverChanceWeight","feverStart","feverEnd","feverSeconds","feverNotes","feverWeight","version"]
-VERSION = 'v1'
+VERSION = 'v2'
 TAB = 'CHART_METADATA'
 BOOK = '1Fpp_sJbGjuKxUAcWhZOM1YqHJJrUHTWE56lO4dthhak'
 CATEGORIES = FIELDS[7:14]
@@ -72,7 +72,7 @@ def measure(level,meta=None,expected=None):
     def segment(key,start,end):
         result[key+'Start']=round(start,4)
         if not end or end<=start: return
-        selected=[w for t,_,w in notes if start-1e-7<=t<=end+1e-7]
+        selected=[w for t,_,w in notes if start-1e-7<=t<end-1e-7]
         result[key+'End']=round(end,4)
         result[key+'Seconds']=round(end-start,4)
         result[key+'Notes']=len(selected)

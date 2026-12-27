@@ -25,7 +25,7 @@ jobs:
       - run: pip install requests rg-converters==3.2.2 gspread==6.2.1
       - run: python -m unittest test_chart_metadata && python chart_smoke.py
       - name: Update verified chart measurements in Sheets
-        if: github.ref == 'refs/heads/main' && github.event_name != 'push'
+        if: github.ref == 'refs/heads/main'
         env:
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
         run: python chart_metadata.py

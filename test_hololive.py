@@ -21,3 +21,14 @@ for url in (base+'holodori-m0302-expert',base+'list','https://api.holodori.best/
     print(Counter(e['archetype'] for e in level['entities']))
   else: print(str(obj)[:1900])
  except Exception as e: print(type(e).__name__)
+print(requests.get(base+'holodori-m0302-expert').json()['description'][:1400])
+print(level.keys(),level.get('bgmOffset'),[next(e for e in level['entities'] if e['archetype']==t) for t in ('#BPM_CHANGE','NormalTapNote','SkillActivationLine')])
+api='https://api.github.com/repos/HolodoriDB/holodori-db-eng-diff/'
+tree=requests.get(api+'git/trees/HEAD?recursive=1').json()['tree']
+for item in tree:
+ p=item['path']
+ if 'music' in p.lower() and p.endswith('.json') and p.count('/')<3:
+  print(p)
+  if p.lower().endswith(('music.json','musicdifficulty.json','musicscore.json','musicmaster.json')):
+   data=requests.get('https://raw.githubusercontent.com/HolodoriDB/holodori-db-eng-diff/HEAD/'+p).json()
+   print(str(data)[:1200])
