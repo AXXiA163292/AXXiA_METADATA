@@ -15,11 +15,11 @@ for num,target in [(696,115),(520,136),(375,108),(45,130),(552,151),(459,126),(4
     try:
         lvl=official_chart(fetch(f'https://storage.pjsk.moe/storage/jp/music/music_score/{num:04d}_01/master.txt',5000000))
         meta=next(m for m in metas if m['music_id']==num and m['difficulty']=='master')
-        vals={}
-        src=open('chart_metadata.py').read().split("if __name__")[0]
-        exec(src.replace('selected=[w for t,_,w in notes if start-1e-7<=t<=end+1e-7]',"""if key=='feverChance':
-            print('chance',num,target,[(x,y) for x in [0,.001,.1,.25,.5,.75,1,1.25,1.5,2] for y in [0,.001,.1,.25,.5,.75,1,1.25,1.5,2] if sum(start+x-1e-7<=t<=end-y+1e-7 for t,_,_ in notes)==target])
-        selected=[w for t,_,w in notes if start+1e-7<t<=end+1e-7]"""),vals)
-        out=vals['measure'](lvl,meta)
-        print(num,[(out[k+'Notes'],round(out[k+'Weight'],1)) for k in vals['SEGMENTS'] if k!='feverChance'])
-    except Exception as e: print(type(e).__name__)
+        from chart_metadata import timeline,SEGMENTS
+        notes,marks,_=timeline(lvl)
+        start=marks['FeverChance'][0][0]
+        end=marks['FeverStart'][0][0]
+        print('chance',num,target,[(x,y) for x in [0,.001,.1,.25,.5,.75,1,1.25,1.5,2] for y in [0,.001,.1,.25,.5,.75,1,1.25,1.5,2] if sum(start+x-1e-7<=t<=end-y+1e-7 for t,_,_ in notes)==target])
+        out=measure(lvl,meta)
+        print(num,[(out[k+'Notes'],round(out[k+'Weight'],1)) for k in SEGMENTS if k!='feverChance'])
+    except Exception as e: print(num,type(e).__name__,str(e)[:80])

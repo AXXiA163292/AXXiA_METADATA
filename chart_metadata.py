@@ -32,8 +32,7 @@ def classify(name):
     if 'Trace' in name and 'Flick' not in name: return kind, .2 if critical else .1
     return kind, (3 if 'Flick' in name else 2) if critical else 1
 
-def measure(level,meta=None,expected=None):
-    meta=meta or {}
+def timeline(level):
     events=[]; tempos={}
     for entity in level['entities']:
         typ=entity['archetype']
@@ -58,6 +57,11 @@ def measure(level,meta=None,expected=None):
         note=classify(typ)
         if note: notes.append((t,*note))
         else: marks.setdefault(typ,[]).append((t,duration))
+    return notes,marks,tempos
+
+def measure(level,meta=None,expected=None):
+    meta=meta or {}
+    notes,marks,tempos=timeline(level)
     if not notes or (expected and len(notes)!=expected): raise ValueError('Combo mismatch')
     counts=Counter(x[1] for x in notes)
     result={k:counts[k] for k in CATEGORIES}
@@ -68,7 +72,7 @@ def measure(level,meta=None,expected=None):
     def segment(key,start,end):
         result[key+'Start']=round(start,4)
         if not end or end<=start: return
-        selected=[w for t,_,w in notes if start-1e-7<=t<=end+1e-7]
+        selected=[w for t,_,w in notes if start+1e-7<t<=end+1e-7]
         result[key+'End']=round(end,4)
         result[key+'Seconds']=round(end-start,4)
         result[key+'Notes']=len(selected)
