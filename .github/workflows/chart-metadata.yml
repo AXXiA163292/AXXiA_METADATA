@@ -16,6 +16,6 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - run: pip install requests
+          python-version: '3.13'
+      - run: pip install requests rg-converters
       - run: python chart_smoke.py
