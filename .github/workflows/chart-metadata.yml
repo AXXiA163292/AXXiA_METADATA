@@ -1,15 +1,20 @@
 name: Chart metadata
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '33 */6 * * *'
   push:
     branches: [main]
     paths: ['chart_smoke.py', 'chart_metadata.py', 'test_chart_metadata.py', '.github/workflows/chart-metadata.yml']
 permissions:
   contents: read
+concurrency:
+  group: chart-metadata
+  cancel-in-progress: false
 jobs:
-  verify:
+  verify-and-sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -17,5 +22,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - run: pip install requests rg-converters
-      - run: python chart_smoke.py
+      - run: pip install requests rg-converters==3.2.2 gspread==6.2.1
+      - run: python -m unittest test_chart_metadata && python chart_smoke.py
+      - name: Update verified chart measurements in Sheets
+        if: github.ref == 'refs/heads/main'
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: python chart_metadata.py
