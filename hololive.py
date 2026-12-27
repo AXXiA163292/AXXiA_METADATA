@@ -22,7 +22,7 @@ HEADERS = ['id','seq','jacket','jacketUrl','displayTitle',*['title_'+k for k in 
            'assetbundleName','unit','gameLength','songSeconds','releaseDate','publishedAt','type','singerType',
            'characterIds','releaseType','hasMv','mvUrl','audioLink','chorusStart','chorusEnd',
            'pageUrl','engine','engineVersion','scoreCoefficientPermil','isHighestScoreRatingTarget',
-           *[d+k for d in MODES.values() for k in ['PlayLevel',*METRICS,'Constant','LevelLink','ChartUrl','ChartAssetId']]]
+           *[d+k for d in MODES.values() for k in ['PlayLevel',*METRICS,'Constant','LevelLink','ChartUrl','ChartAssetId']], 'characterNames','characterGroupIds','characterGroupNames','singerDisplayName']
 
 def request(url,limit=8000000):
     for attempt in range(3):
@@ -142,7 +142,7 @@ def publish(book,sheet,rows):
         data[2]={'userEnteredValue':{'formulaValue':f'=IMAGE(D{i})'}}
         values.append({'values':data})
     requests=[{'updateSheetProperties':{'properties':{'sheetId':sheet.id,'gridProperties':{
-        'rowCount':max(n,sheet.row_count),'columnCount':len(HEADERS),'frozenRowCount':1,'frozenColumnCount':3}},
+        'rowCount':max(n,sheet.row_count),'columnCount':max(len(HEADERS),sheet.col_count),'frozenRowCount':1,'frozenColumnCount':3}},
         'fields':'gridProperties(rowCount,columnCount,frozenRowCount,frozenColumnCount)'}},
         {'updateCells':{'range':dict(grid,endRowIndex=max(n,sheet.row_count)),'rows':values,'fields':'userEnteredValue'}},
         {'copyPaste':{'source':dict(grid,sheetId=template.id),'destination':grid,'pasteType':'PASTE_FORMAT'}}]
@@ -159,11 +159,15 @@ def main():
     book=gspread.service_account_from_dict(json.loads(os.environ['GCP_SA_KEY'])).open_by_key(BOOK)
     sheet=book.worksheet('hololive')
     header,*body=sheet.get_all_values(value_render_option='UNFORMATTED_VALUE',pad_values=False)
-    if header!=HEADERS and header[:3]!=['musicId','title','artist']: raise ValueError('Unexpected sheet schema')
+    if header[:3] not in (HEADERS[:3],['musicId','title','artist']): raise ValueError('Unexpected sheet schema')
     old={x[0]:dict(zip(header,x)) for x in body if x and x[0]}
     music={x['id']:x['data'] for x in db('Music')}
     assets={(x['music_id'],MODES[x['data']['difficultyType'].split('_')[-1].lower()]):x['data']['chartAssetId'] for x in db('MusicDifficulty')}
     ruby={x['id']:x['data'].get('text','') for x in request('https://raw.githubusercontent.com/HolodoriDB/holodori-db-jpn-diff/main/LangMusic_Jpn.json')}
+    characters={x['id']:x['data'] for x in db('Character')}
+    groups={x['id']:x['data'] for x in db('CharacterGrouping')}
+    group_names={x['id']:x['data']['text'] for x in db('LangCharacterGrouping_Eng')}
+    singer_names={x['id']:x['data']['text'] for x in db('LangMusic_Eng')}
     catalog=charts()
     if header[0]=='musicId' and all(v.get('title')==sid for sid,v in old.items()):
         old={}  # Legacy rows are sequential placeholders, including nonexistent IDs.
@@ -172,6 +176,12 @@ def main():
         raise ValueError('Incomplete catalog, keeping previous data')
     def build(sid):
         row=song(sid,catalog[sid],music.get(sid,{}),assets,old.get(sid,{}))
+        ids=music.get(sid,{}).get('characterIds',[])
+        group_ids=list(dict.fromkeys(g for cid in ids for g in characters.get(cid,{}).get('regularCharacterGroupingIds',[])))
+        row.update(characterNames=', '.join(characters.get(cid,{}).get('nameEng',cid) for cid in ids),
+                   characterGroupIds=','.join(group_ids),
+                   characterGroupNames=', '.join(group_names.get(groups.get(g,{}).get('nameLangId',''),g) for g in group_ids),
+                   singerDisplayName=singer_names.get(music.get(sid,{}).get('characterGroupDisplayNameLangId',''),''))
         row['pronunciation_jp']=ruby.get('la-music_title_ruby-'+sid,'')
         if row['pronunciation_jp']:
             import pykakasi
