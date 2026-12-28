@@ -130,6 +130,12 @@ def song(sid,levels,music,assets,old):
 def publish(book,sheet,rows):
     # All values, sizes and styling change in one Sheets transaction.
     n=len(rows)+1
+    existing=sheet.row_values(1)
+    if existing[:3]==HEADERS[:3]:
+        missing=[k for k in HEADERS if k not in existing]
+        layout=existing+missing
+    else:
+        layout=list(HEADERS)
     grid={'sheetId':sheet.id,'startRowIndex':0,'endRowIndex':n,'startColumnIndex':0,'endColumnIndex':len(HEADERS)}
     template=book.worksheet('METADATA_RAW')
     src=book.fetch_sheet_metadata(params={'includeGridData':'true','ranges':'METADATA_RAW!A1:G3','fields':'sheets(data(rowMetadata(pixelSize),columnMetadata(pixelSize)))'})['sheets'][0]['data'][0]
@@ -142,10 +148,10 @@ def publish(book,sheet,rows):
         data[2]={'userEnteredValue':{'formulaValue':f'=IMAGE(D{i})'}}
         values.append({'values':data})
     requests=[{'updateSheetProperties':{'properties':{'sheetId':sheet.id,'gridProperties':{
-        'rowCount':max(n,sheet.row_count),'columnCount':max(len(HEADERS),sheet.col_count),'frozenRowCount':1,'frozenColumnCount':3}},
+        'rowCount':max(n,sheet.row_count),'columnCount':max(len(layout),sheet.col_count),'frozenRowCount':1,'frozenColumnCount':3}},
         'fields':'gridProperties(rowCount,columnCount,frozenRowCount,frozenColumnCount)'}},
-        {'updateCells':{'range':dict(grid,endRowIndex=max(n,sheet.row_count)),'rows':values,'fields':'userEnteredValue'}},
-        {'copyPaste':{'source':dict(grid,sheetId=template.id),'destination':grid,'pasteType':'PASTE_FORMAT'}}]
+        *[{'updateCells':{'range':{'sheetId':sheet.id,'startRowIndex':0,'endRowIndex':max(n,sheet.row_count),'startColumnIndex':layout.index(k),'endColumnIndex':layout.index(k)+1},'rows':[{'values':[v['values'][i]]} for v in values],'fields':'userEnteredValue'}} for i,k in enumerate(HEADERS)],
+        {'copyPaste':{'source':dict(grid,sheetId=template.id,endColumnIndex=7),'destination':dict(grid,endColumnIndex=7),'pasteType':'PASTE_FORMAT'}}]
     for dim,limits in [('ROWS',[(0,1,0),(1,n,1)]),('COLUMNS',[(i,i+1,i) for i in range(7)])]:
         for start,end,i in limits:
             meta=src.get('rowMetadata' if dim=='ROWS' else 'columnMetadata',[])
