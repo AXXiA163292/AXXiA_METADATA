@@ -106,6 +106,17 @@ def official_chart(raw):
 
 def fetch(url,limit):
     import requests
+    import time
+    for attempt in range(4):
+        try:
+            return fetch_once(url,limit)
+        except (requests.RequestException,ValueError) as exc:
+            if isinstance(exc,ValueError) and str(exc) not in ('Chart HTTP 429','Chart HTTP 500','Chart HTTP 502','Chart HTTP 503','Chart HTTP 504'): raise
+            if attempt==3: raise
+            time.sleep(2**attempt)
+
+def fetch_once(url,limit):
+    import requests
     with requests.get(url,timeout=(6,20),stream=True,allow_redirects=False) as response:
         if response.status_code!=200: raise ValueError('Chart HTTP '+str(response.status_code))
         buf=bytearray()
