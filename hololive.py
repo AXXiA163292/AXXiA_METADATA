@@ -160,6 +160,15 @@ def publish(book,sheet,rows):
                 'properties':meta[i],'fields':'pixelSize'}})
     book.batch_update({'requests':requests})
 
+def translation_index(rows):
+    # Some language records are placeholders without a translated string.
+    result={}
+    for row in rows:
+        value=(row.get('data') or {}).get('text')
+        if isinstance(value,str) and value.strip():
+            result[row['id']]=value
+    return result
+
 def main():
     import gspread
     book=gspread.service_account_from_dict(json.loads(os.environ['GCP_SA_KEY'])).open_by_key(BOOK)
@@ -169,11 +178,11 @@ def main():
     old={x[0]:dict(zip(header,x)) for x in body if x and x[0]}
     music={x['id']:x['data'] for x in db('Music')}
     assets={(x['music_id'],MODES[x['data']['difficultyType'].split('_')[-1].lower()]):x['data']['chartAssetId'] for x in db('MusicDifficulty')}
-    ruby={x['id']:x['data'].get('text','') for x in request('https://raw.githubusercontent.com/HolodoriDB/holodori-db-jpn-diff/main/LangMusic_Jpn.json')}
+    ruby=translation_index(request('https://raw.githubusercontent.com/HolodoriDB/holodori-db-jpn-diff/main/LangMusic_Jpn.json'))
     characters={x['id']:x['data'] for x in db('Character')}
     groups={x['id']:x['data'] for x in db('CharacterGrouping')}
-    group_names={x['id']:x['data']['text'] for x in db('LangCharacterGrouping_Eng')}
-    singer_names={x['id']:x['data']['text'] for x in db('LangMusic_Eng')}
+    group_names=translation_index(db('LangCharacterGrouping_Eng'))
+    singer_names=translation_index(db('LangMusic_Eng'))
     catalog=charts()
     if header[0]=='musicId' and all(v.get('title')==sid for sid,v in old.items()):
         old={}  # Legacy rows are sequential placeholders, including nonexistent IDs.
@@ -187,7 +196,7 @@ def main():
         row.update(characterNames=', '.join(characters.get(cid,{}).get('nameEng',cid) for cid in ids),
                    characterGroupIds=','.join(group_ids),
                    characterGroupNames=', '.join(group_names.get(groups.get(g,{}).get('nameLangId',''),g) for g in group_ids),
-                   singerDisplayName=singer_names.get(music.get(sid,{}).get('characterGroupDisplayNameLangId',''),''))
+                   singerDisplayName=singer_names.get(music.get(sid,{}).get('characterGroupDisplayNameLangId',''),old.get(sid,{}).get('singerDisplayName','')))
         row['pronunciation_jp']=ruby.get('la-music_title_ruby-'+sid,'')
         if row['pronunciation_jp']:
             import pykakasi
