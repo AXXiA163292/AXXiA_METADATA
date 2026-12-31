@@ -331,12 +331,31 @@ def public_xx_visibility(values):
   return len(values) == 18 and values[0] != '-' and str(values[9]).strip().lower() == 'public' and str(values[10]).startswith('https://')
 
 
+def xx_column_map(headers, target):
+  # Repeated labels (audioLink, auto) belong to distinct columns.
+  positions = {}
+  for i, name in enumerate(headers):
+    if name:
+      positions.setdefault(name, []).append(i)
+  seen = {}
+  result = []
+  for name in target:
+    index = seen.get(name, 0)
+    choices = positions.get(name, [])
+    result.append(choices[index] if index < len(choices) else None)
+    seen[name] = index + 1
+  return result
+
+
 def sync_xx(client, public_ws):
   # Private source is never fetched through a public CSV URL.
   private = client.open_by_key(XX_SPREADSHEET_ID).worksheet(XX_SHEET_NAME)
   headers = private.row_values(1)
-  if headers != public_ws.row_values(1) or headers[:3] != ['id', 'cover', 'input']:
+  target = public_ws.row_values(1)
+  # Fetch writes a fixed D:U block. Only the mirror needs column translation.
+  if headers[:21] != target[:21] or headers[:3] != ['id', 'cover', 'input'] or headers[12:13] != ['privacy']:
     raise RuntimeError('Custom source headers differ; refusing to publish.')
+  mapping = xx_column_map(headers, target[:123])
   rows = private.get('A2:DS', value_render_option='UNFORMATTED_VALUE')
   if any(row and is_x(row[0]) for row in rows):
     # Do not process embargoed material if the source workbook is link-shared.
@@ -377,8 +396,8 @@ def sync_xx(client, public_ws):
     if i in confirmed and len(row) >= 13 and is_x(row[0]) and str(row[12]).lower() == 'public':
       # Revalidate the identity and URL against the row originally fetched.
       if str(row[0]) == str(rows[i-2][0]) and str(row[2]).strip().rstrip('/') == str(rows[i-2][2]).strip().rstrip('/'):
-        record = list(row) + [''] * max(0, 123-len(row))
-        if all(str(record[c]).strip() in ('','-') for c in (32,33,34)):
+        record = [row[c] if c is not None and c < len(row) else '' for c in mapping]
+        if target[32:35] == ['title_jp', 'title_en', 'romanizedTitle'] and mapping[34] is not None and all(str(record[c]).strip() in ('','-') for c in (32,33,34)):
           record[34] = record[4]
         records.append(record)
   mirror_public_rows(public_ws, records)

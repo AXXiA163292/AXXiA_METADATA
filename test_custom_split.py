@@ -4,7 +4,7 @@ import re
 import unittest
 
 tree = ast.parse(pathlib.Path(__file__).with_name('custom.py').read_text())
-functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('is_x', 'mirror_public_rows', 'public_xx_visibility')]
+functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in ('xx_column_map', 'is_x', 'mirror_public_rows', 'public_xx_visibility')]
 scope = {'re': re}
 exec(compile(ast.Module(body=functions, type_ignores=[]), 'custom.py', 'exec'), scope)
 
@@ -33,6 +33,11 @@ class FakeSheet:
         self.requests = body['requests']
 
 class CustomSplitTests(unittest.TestCase):
+    def test_column_map(self):
+        mapping = scope['xx_column_map'](['id', 'auto', 'private', 'auto', 'Ranked'],
+                                         ['id', 'missing', 'auto', 'Ranked', 'auto', 'auto'])
+        self.assertEqual(mapping, [0, None, 1, 4, 3, None])
+
     def test_prefix(self):
         self.assertTrue(scope['is_x']('x001'))
         self.assertFalse(scope['is_x']('60001'))
