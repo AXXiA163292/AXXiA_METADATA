@@ -17,9 +17,9 @@ def main():
     client = gspread.authorize(credentials)
     ordinary = client.open_by_key(PJSK).worksheet('custom').row_values(1)
     private = client.open_by_key(XX).worksheet('custom_XX!').row_values(1)
-    if ordinary != private or len(private) != 123 or private[:3] != ['id', 'cover', 'input']:
-        raise RuntimeError('Custom chart sheet headers do not match.')
-    print('Both spreadsheet sources are accessible with matching 123-column headers.')
+    if ordinary[:21] != private[:21] or len(private) < 21 or private[12] != "privacy" or private[:3] != ['id', 'cover', 'input']:
+        raise RuntimeError('Required custom chart columns A:U do not match.')
+    print(f'Both sources accessible. Public columns {len(ordinary)}, private columns {len(private)}. Required columns match.')
     response = client.http_client.session.get(
         'https://www.googleapis.com/drive/v3/files/' + XX,
         params={'fields': 'permissions(type,role,view)', 'includePermissionsForView': 'published'},
