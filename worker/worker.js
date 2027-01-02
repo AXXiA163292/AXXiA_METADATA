@@ -1,12 +1,7 @@
 
-const VERSION = "XX!-PP-V16.2";
+const VERSION = "XX!-CATALOG-V17.0";
 const APP_ID = "1456950637248905392";
 const PUBLIC_KEY = "4fa37685ee01cc00bc6fa83d6052b3de70471413adc5d97e072adcf836744338";
-const SHEET_ID = "1Fpp_sJbGjuKxUAcWhZOM1YqHJJrUHTWE56lO4dthhak";
-const RAW_SHEET = "custom_metadata_raw";
-const CUSTOM_SHEET = "custom";
-const BASE_URL = "https://axxia163292.axxia163292.workers.dev/";
-
 const DIFFICULTIES = [
   "APPEND", "MASTER", "EXPERT",
   "HARD", "NORMAL", "EASY", "GIMMICK"
@@ -58,13 +53,13 @@ const COMMANDS = [
     name: "performance_points",
     description: "Calculate performance points",
     options: [
-      {type:3,name:"song",description:"Song title",autocomplete:true},
+      {type:3,name:"song",description:"XX! song title, artist or ID",autocomplete:true},
       {type:4,name:"great",description:"Great judgments",min_value:0},
       {type:4,name:"good",description:"Good judgments",min_value:0},
       {type:4,name:"bad",description:"Bad judgments",min_value:0},
       {type:4,name:"miss",description:"Miss judgments",min_value:0},
       {type:4,name:"combo",description:"Maximum combo",min_value:0},
-      {type:3,name:"difficulty",description:"Chart difficulty",choices:DIFF_CHOICES},
+      {type:3,name:"difficulty",description:"Chart difficulty",autocomplete:true},
       {type:10,name:"constant",description:"Chart constant",min_value:1,max_value:50},
       {type:4,name:"nc",description:"Chart total note count",min_value:1},
       {type:10,name:"speed",description:"Playback speed",min_value:0.5,max_value:2}
@@ -72,27 +67,27 @@ const COMMANDS = [
   },
   {
     name: "song_info",
-    description: "Get song information",
+    description: "Find a song and its difficulties on XX! (Project SEKAI, Custom or Hololive)",
     options: [
-      {type:3,name:"song",description:"Song title",required:true,autocomplete:true}
+      {type:3,name:"song",description:"XX! song title, artist or ID",required:true,autocomplete:true}
     ]
   },
   {
     name: "chart_info",
-    description: "Get chart information",
+    description: "View XX! chart information, ratings, notes and links",
     options: [
-      {type:3,name:"song",description:"Song title",required:true,autocomplete:true},
-      {type:3,name:"difficulty",description:"Chart difficulty",required:false,choices:DIFF_CHOICES}
+      {type:3,name:"song",description:"XX! song title, artist or ID",required:true,autocomplete:true},
+      {type:3,name:"difficulty",description:"Chart difficulty",required:false,autocomplete:true}
     ]
   },
   {
     name: "chart_preview",
-    description: "Render a chart as an image",
+    description: "Show an XX! chart preview or generate one from a public level URL",
     options: [
       {
         type:3,
         name:"song",
-        description:"Song title, level URL, chart data URL or UnCh ID",
+        description:"XX! song, song ID or public Sonolus level URL",
         required:true,
         autocomplete:true
       },
@@ -227,6 +222,7 @@ async function handleRequest(request,event){
     }
 
     if(interaction.type===3){
+      if(/^xx-(chart|preview):/.test(interaction.data?.custom_id||""))return handleSongComponent(interaction,event);
       return await handleRankingComponent(interaction,event);
     }
 
@@ -373,99 +369,35 @@ async function registerCommands(request){
 // ---------- AUTOCOMPLETE ----------
 
 async function handleAutocomplete(interaction){
+  const reply=choices=>json({type:8,data:{choices}});
   const command=interaction.data.name;
-
-  if(
-    !["performance_points","song_info","chart_info","chart_preview"]
-      .includes(command)
-  ){
-    return json({type:8,data:{choices:[]}});
-  }
-
-  const opts=interaction.data.options||[];
-  const focused=opts.find(x=>x.focused);
-
-  if(!focused){
-    return json({type:8,data:{choices:[]}});
-  }
-
-  const query=String(focused.value||"").toLowerCase();
-  const songValue=clean(
-    (opts.find(x=>x.name==="song")||{}).value
-  );
-
-  if(command==="chart_preview"){
-    if(focused.name==="song"&&isChartReference(query)){
-      const raw=clean(focused.value);
-
-      return json({
-        type:8,
-        data:{
-          choices:raw.length<=100
-            ?[{name:raw,value:raw}]
-            :[]
-        }
-      });
-    }
-
-    if(
-      focused.name==="difficulty"&&
-      isChartReference(songValue)
-    ){
-      return json({type:8,data:{choices:[]}});
-    }
-  }
-
-  let songs;
-
+  if(!["performance_points","song_info","chart_info","chart_preview"].includes(command))return reply([]);
+  const options=interaction.data.options||[];
+  const focused=options.find(o=>o.focused);
+  if(!focused)return reply([]);
+  const query=clean(focused.value);
+  const input=clean(options.find(o=>o.name==="song")?.value);
   try{
-    songs=await getSongs(1800);
-  }catch{
-    return json({type:8,data:{choices:[]}});
-  }
-
-  if(command==="chart_preview"&&focused.name==="difficulty"){
-    const song=findSong(songs,songValue);
-
-    const available=song
-      ?getAvailableCharts(song).sort(
-        (a,b)=>DIFFICULTIES.indexOf(a.difficulty)-
-        DIFFICULTIES.indexOf(b.difficulty)
-      )
-      :[];
-
-    return json({
-      type:8,
-      data:{
-        choices:available
-          .filter(c=>c.difficulty.toLowerCase().includes(query))
-          .slice(0,25)
-          .map(c=>({
-            name:`${c.difficulty} • Lvl.${clean(c.level)}`,
-            value:c.difficulty
-          }))
-      }
-    });
-  }
-
-  const matches=songs.filter(song=>
-    validValue(song.displayTitle)&&
-    getAvailableCharts(song).length>0&&
-    (
-      (song.displayTitle||"").toLowerCase().includes(query)||
-      String(song.id)===query
-    )
-  ).slice(0,25);
-
-  return json({
-    type:8,
-    data:{
-      choices:matches.map(song=>({
-        name:String(song.displayTitle||song.id).slice(0,100),
-        value:String(song.displayTitle||song.id).slice(0,100)
-      }))
+    if(focused.name==="difficulty"){
+      if(!input&&command==="performance_points")return reply(DIFF_CHOICES.filter(v=>v.name.toLowerCase().includes(query.toLowerCase())));
+      if(!input)return reply([]);
+      const {song}=await chooseSong(input,1850);
+      if(!song)return reply([]);
+      return reply(getAvailableCharts(song).filter(c=>c.difficulty.toLowerCase().includes(query.toLowerCase())||c.prefix===query.toLowerCase())
+        .map(c=>({name:labelFor(c),value:c.difficulty})));
     }
-  });
+    if(focused.name!=="song")return reply([]);
+    if(isChartReference(query)){
+      const ref=parseSelection(query);
+      if(ref.url&&(command!=="chart_preview"||!parseSonolusLevelUrl(ref.url.href)||ref.url.search||ref.url.hash))return reply([]);
+      return reply(query.length<=100?[{name:query,value:query}]:[]);
+    }
+    const matches=selections(await getSongs(1850),query);
+    return reply(matches.map(row=>{
+      const suffix=" · "+sources[row.kind]+" · "+row.id;
+      return {name:truncate(row.displayTitle,100-suffix.length)+suffix,value:selectionKey(row)};
+    }));
+  }catch{return reply([])}
 }
 
 // ---------- COMMAND HANDLING ----------
@@ -477,7 +409,7 @@ async function handleCommand(interaction,event){
     (interaction.data.options||[]).map(x=>[x.name,x.value])
   );
 
-    if(name==="xx_leaderboard"||name==="xx_top"){
+  if(name==="xx_leaderboard"||name==="xx_top"){
     event.waitUntil(runRankingCommand(interaction,options));
     return json({type:5});
   }
@@ -487,29 +419,49 @@ async function handleCommand(interaction,event){
     return json({type:5});
   }
 
-  if(name==="chart_preview"){
-    event.waitUntil(runChartPreview(interaction,options));
-    return json({type:5});
-  }
-
   if(name==="rm"){
     event.waitUntil(runRoomSlash(interaction,options));
     return json({type:5,data:{flags:64}});
   }
 
-  let result;
-
-  if(name==="performance_points"){
-    result=await handlePerformancePoints(options);
-  }else if(name==="song_info"){
-    result=await handleSongInfo(options);
-  }else if(name==="chart_info"){
-    result=await handleChartInfo(options);
-  }else{
-    result={content:"Unknown command.",flags:64};
+  if(["song_info","chart_info","performance_points","chart_preview"].includes(name)){
+    // Discord must receive an acknowledgement before slower catalog calls.
+    event.waitUntil(runSiteCommand(interaction,name,options));
+    return json({type:5});
   }
+  return json({type:4,data:{content:"Unknown command.",flags:64}});
+}
 
-  return json({type:4,data:result});
+function handleSongComponent(interaction,event){
+  const match=clean(interaction.data.custom_id).match(/^xx-(chart|preview):((?:official|custom|hololive):[\w.-]+:\d+)(?::(ez|nm|hr|ex|ms|ap))?$/);
+  const difficulty=match?.[3]||interaction.data.values?.[0];
+  if(!match||!modes.some(d=>d===difficulty||PREFIXES[d]===difficulty)){
+    return json({type:4,data:{content:"Select a current chart from /song_info.",flags:64}});
+  }
+  const options={song:match[2],difficulty};
+  event.waitUntil(runSiteCommand(interaction,match[1]==="chart"?"chart_info":"chart_preview",options));
+  return json({type:5,data:{flags:64}});
+}
+async function runSiteCommand(interaction,name,options){
+  const hook="https://discord.com/api/v10/webhooks/"+APP_ID+"/"+interaction.token+"/messages/@original";
+  const update=async payload=>{
+    const response=await fetch(hook,{method:"PATCH",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({...payload,allowed_mentions:{parse:[]}}),signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw new Error("Discord could not display this result.");
+  };
+  try{
+    const result=name==="chart_preview"?await handleChartPreview(interaction,options):
+      name==="song_info"?await handleSongInfo(options):
+      name==="chart_info"?await handleChartInfo(options):await handlePerformancePoints(options);
+    if(result){
+      const {flags,...payload}=result;
+      await update(payload);
+    }
+  }catch(error){
+    const text=error.name==="TimeoutError"||error.name==="AbortError"?"The request timed out. Please try again.":error.message;
+    try{await update({content:truncate(text||"Could not load this chart.",400),embeds:[],components:[]})}
+    catch{console.warn("Could not update a Discord song interaction.")}
+  }
 }
 
 // ---------- SEASONAL RANKING ----------
@@ -931,83 +883,207 @@ async function runBestPerformancesCommand(interaction,options){
   }
 }
 
-// ---------- GOOGLE SHEETS ----------
-
-async function getCSV(sheet,timeout=10000){
-  const url=`https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(sheet)}`;
-
-  const response=await fetch(url,{
-    cf:{
-      cacheTtl:60,
-      cacheEverything:true
-    },
-    signal:AbortSignal.timeout(timeout)
-  });
-
-  if(!response.ok){
-    throw new Error("Google Sheets request failed: "+sheet);
-  }
-
-  return parseCSV(await response.text());
+// ---------- XX! public catalog ----------
+// Keep only public search rows between keystrokes, never request credentials,
+// pending Workers I/O or detail responses. Recheck the selected chart on XX!.
+const sources={official:"Project SEKAI",custom:"Custom",hololive:"Hololive"};
+const regions=["jp","en","tc","kr","cn"];
+const searchCache=new Map();
+const modes=DIFFICULTIES.filter(d=>d!=="GIMMICK");
+const titleField=/title|alias/i;
+const songKey=s=>s.kind+":"+s.id;
+// XX! verifies the ID and resolves a moved row. Keep both in menu values so
+// a button click on another Worker instance doesn't need the entire index.
+const selectionKey=s=>songKey(s)+":"+s.row;
+const songPage=(s,c)=>RANKING_URL+(c?"/#":"/")+"songs/"+s.kind+"/"+encodeURIComponent(s.id)+(c?"?difficulty="+c.prefix:"");
+const songAPI=s=>RANKING_URL+"/api/songs?v=5&kind="+s.kind+"&row="+s.row+"&id="+encodeURIComponent(s.id);
+const chartAPI=(s,c)=>songAPI(s)+"&chart="+c.prefix;
+const yes=v=>/^(true|1)$/i.test(clean(v));
+const labelFor=c=>c.difficulty+" Lv."+c.level+(c.plus?"+":"");
+const siteTitle=s=>[s.displayTitle,s.romanizedTitle,s.title_en,s.title_jp,s.translatedTitle,s.title_kr,s.title_cn,s.title_tc,s.title].find(validValue);
+function safeLink(value){
+  if(!validValue(value))return "";
+  try{
+    const url=new URL(value);
+    if(url.protocol==="https:"&&!url.username&&!url.password&&url.href.length<=1200)return url.href;
+  }catch{}
+  return "";
 }
 
-function parseCSV(text){
-  const rows=[];
-  let row=[];
-  let cell="";
-  let quoted=false;
-
-  for(let i=0;i<text.length;i++){
-    const c=text[i];
-
-    if(quoted){
-      if(c==='"'&&text[i+1]==='"'){
-        cell+='"';
-        i++;
-      }else if(c==='"'){
-        quoted=false;
-      }else{
-        cell+=c;
+function fold(value){
+  const text=clean(value).normalize("NFKC").toLowerCase().normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu,"$1").normalize("NFC");
+  return text.replace(/[\s\p{P}\p{S}]/gu,"")||text;
+}
+function indexValue(target,value,memo){
+  if(!value)return;
+  if(typeof value==="object"){
+    for(const entry of Object.values(value))indexValue(target,entry,memo);
+    return;
+  }
+  if(!memo.has(value))memo.set(value,validValue(value)?fold(value):"");
+  const key=memo.get(value);
+  if(key&&!target.includes(key))target.push(key);
+}
+function visibleChart(song,p){
+  if(!(Number(song[p+"PlayLevel"])>0)||/^private$/i.test(clean(song[p+"Privacy"])))return false;
+  const source=song[p+"SourceId"]||song.id;
+  return !/^X/i.test(source)||yes(song[p+"RankedEligible"]);
+}
+function catalogRow(raw,source,memo){
+  if(!raw||!validValue(raw.id)||!Number.isSafeInteger(Number(raw.row))||Number(raw.row)<2)return null;
+  const kind=source==="official"&&yes(raw.hololive)?"hololive":source;
+  const row={id:clean(raw.id),kind,row:Number(raw.row),displayTitle:clean(siteTitle(raw))};
+  // Keep the search record small. Difficulty availability follows the website
+  // even where note counts are still being measured.
+  if(!row.displayTitle||selectionKey(row).length>85)return null;
+  row.titles=[];
+  row.other=[row.id.toLowerCase(),sources[kind].toLowerCase().replace(" ","")];
+  if(kind==="official")row.other.push("pjsk");
+  for(const key of ["displayCreatorArtist","unit","characterNames","characterGroupNames","singerDisplayName"]){
+    indexValue(row.other,raw[key],memo);
+  }
+  let total=0;
+  for(const name of modes){
+    const p=PREFIXES[name];
+    if(!visibleChart(raw,p))continue;
+    total++;
+    for(const k of ["PlayLevel","IsPlus","TotalNoteCount","LevelLink","LevelLinkSbuga","LvlId","RankedEligible"]){
+      if(raw[p+k])row[p+k]=raw[p+k];
+    }
+    indexValue(row.other,raw[p+"Charters"],memo);
+  }
+  if(!total)return null;
+  for(const key in raw)if(titleField.test(key)&&!/(url|link|image|jacket|slug|count)$/i.test(key)){
+    indexValue(row.titles,raw[key],memo);
+  }
+  return row;
+}
+async function siteJSON(url,timeout=9000,options={}){
+  const result=await fetch(url,{...options,redirect:"error",signal:AbortSignal.timeout(timeout)});
+  if(!result.ok)throw new Error(result.status===404?"This song is no longer available on XX!.":"XX! is temporarily unavailable. Try again shortly.");
+  return result.json();
+}
+async function loadSource(source,timeout){
+  const cached=searchCache.get(source);
+  if(cached?.expires>Date.now())return cached.rows;
+  const data=await siteJSON(RANKING_URL+"/api/songs?v=5&kind="+source,timeout);
+  if(!Array.isArray(data))throw new Error("Invalid XX! catalog response.");
+  const memo=new Map();
+  const rows=data.map(raw=>catalogRow(raw,source,memo)).filter(Boolean);
+  searchCache.set(source,{rows,expires:Date.now()+(source==="custom"?30000:300000)});
+  return rows;
+}
+async function getSongs(timeout=9000,kind=""){
+  const requested=kind?[kind==="hololive"?"official":kind]:["official","custom"];
+  const results=await Promise.allSettled(requested.map(k=>loadSource(k,timeout)));
+  if(results.every(x=>x.status==="rejected"))throw new Error("Cannot load the XX! song list. Try again shortly.");
+  const songs=results.flatMap(x=>x.status==="fulfilled"?x.value:[]);
+  return kind?songs.filter(s=>s.kind===kind):songs;
+}
+function selections(songs,value,limit=25){
+  const raw=clean(value),key=raw.toLowerCase(),q=fold(raw);
+  if(/^(official|custom|hololive):/i.test(raw))return songs.filter(s=>songKey(s).toLowerCase()===key||selectionKey(s).toLowerCase()===key);
+  const terms=raw.split(/\s+/).map(fold).filter(Boolean);
+  const buckets=Array.from({length:6},()=>[]);
+  for(const s of songs){
+    const rank=!q?5:s.id.toLowerCase()===key?0:s.titles.includes(q)?1:
+      s.titles.some(t=>t.startsWith(q))?2:s.titles.some(t=>t.includes(q))?3:
+      s.other.some(t=>t.includes(q))?4:terms.length>1&&terms.every(w=>s.titles.some(t=>t.includes(w))||s.other.some(t=>t.includes(w)))?5:-1;
+    if(rank>=0)buckets[rank].push(s);
+  }
+  // Interleave equal matches so all sources are accessible in Discord's 25 slots.
+  const list=[];
+  for(const bucket of buckets){
+    if(!bucket.length)continue;
+    const groups=Object.keys(sources).map(kind=>bucket.filter(s=>s.kind===kind));
+    for(let i=0;i<bucket.length;i++){
+      for(const group of groups)if(group[i]){
+        list.push(group[i]);
+        if(list.length===limit)return list;
       }
-    }else if(c==='"'){
-      quoted=true;
-    }else if(c===","){
-      row.push(cell);
-      cell="";
-    }else if(c==="\n"){
-      row.push(cell);
-      rows.push(row);
-      row=[];
-      cell="";
-    }else if(c!=="\r"){
-      cell+=c;
     }
   }
-
-  if(cell.length||row.length){
-    row.push(cell);
-    rows.push(row);
-  }
-
-  if(!rows.length){
-    return [];
-  }
-
-  const headers=rows.shift().map(x=>x.trim());
-
-  return rows
-    .filter(r=>r.some(x=>x!==""))
-    .map(r=>Object.fromEntries(
-      headers.map((h,i)=>[h,(r[i]??"").trim()])
-    ));
+  return list;
 }
-
-async function getSongs(timeout){
-  return getCSV(RAW_SHEET,timeout);
+function findSong(songs,value){
+  if(!clean(value))return null;
+  const [first,second]=selections(songs,value,2);
+  if(first&&second&&(first.id===second.id&&first.id===clean(value)||
+      first.titles.includes(fold(value))&&second.titles.includes(fold(value)))){
+    throw new Error("Multiple songs match. Select the source and ID from autocomplete.");
+  }
+  return first||null;
 }
-
-async function getCustomRows(){
-  return getCSV(CUSTOM_SHEET);
+function parseSelection(raw){
+  const value=clean(raw).replace(/^<(.+)>$/,"$1");
+  const pick=value.match(/^(official|custom|hololive):([\w.-]+):(\d{1,6})$/);
+  if(pick&&Number(pick[3])>=2)return {row:{kind:pick[1],id:pick[2],row:Number(pick[3])}};
+  const typed=value.match(/^(official|custom|hololive):(.+)$/i);
+  if(typed)return {kind:typed[1].toLowerCase(),value};
+  if(!isChartReference(value))return {value};
+  let url;
+  try{url=new URL(value.replace(/^sonolus:/i,"https:"))}catch{return {value}}
+  if(url.origin===RANKING_URL){
+    const path=(url.hash.startsWith("#songs/")?"/"+url.hash.slice(1).split("?")[0]:url.pathname).match(/^\/songs\/(official|custom|hololive)\/([\w.-]+)\/?$/);
+    const kind=path?.[1]||url.searchParams.get("kind"),id=path?.[2]||url.searchParams.get("id");
+    const mode=url.searchParams.get("chart")||url.searchParams.get("difficulty")||new URLSearchParams(url.hash.split("?")[1]).get("difficulty");
+    if((path||url.pathname==="/api/songs")&&Object.hasOwn(sources,kind)&&id){
+      return {value:kind+":"+id,kind,difficulty:modes.find(d=>PREFIXES[d]===mode||d===mode?.toUpperCase())};
+    }
+  }
+  if(url.hostname==="sbugaisthemostsbuga.sbuga.com"){
+    const match=url.pathname.match(/^\/pjsk_data\/(?:jp|en|tw|kr|cn)\/music\/music_score\/(\d+)_01\/(easy|normal|hard|expert|master|append)\.png$/i);
+    if(match)return {kind:"official",value:"official:"+Number(match[1]),difficulty:match[2].toUpperCase()};
+  }
+  return {value,url};
+}
+function levelKey(input){
+  return clean(input).replace(/^sonolus:/i,"https:").replace("/sonolus/levels/","/levels/").replace(/\/+$/,"");
+}
+function byLevelURL(songs,input){
+  const key=levelKey(input);
+  if(!key)return null;
+  for(const song of songs)for(const d of modes){
+    const p=PREFIXES[d];
+    for(const link of [song[p+"LevelLink"],song[p+"LevelLinkSbuga"]]){
+      if(link&&(link===key||levelKey(link)===key))return {song,difficulty:d};
+    }
+  }
+  return null;
+}
+async function chooseSong(input,timeout=9000){
+  const ref=parseSelection(input);
+  if(ref.row)return {song:await songDetail(ref.row,timeout),fresh:true};
+  if(ref.url){
+    const url=trustedChartUrl(ref.url.href);
+    if(url.search||url.hash||!parseSonolusLevelUrl(url.href))throw new Error("Use a public Sonolus level URL or select a song from XX!.");
+    const source=url.hostname==="sonolus.holodori.best"?"hololive":url.hostname.startsWith("sonolus.")?"official":"custom";
+    const songs=await getSongs(timeout,source);
+    return byLevelURL(songs,url.href)||{external:url.href};
+  }
+  const songs=await getSongs(timeout,ref.kind);
+  return {song:findSong(songs,ref.value),difficulty:ref.difficulty};
+}
+async function songDetail(row,timeout=9000){
+  // Fetch data from the public endpoint on every command. Never merge removed
+  // difficulties back from a cached autocomplete row.
+  const data=await siteJSON(songAPI(row),timeout);
+  if(!data||Array.isArray(data)||clean(data.id)!==row.id||!siteTitle(data)||
+     (row.kind==="hololive")!==yes(data.hololive))throw new Error("Song changed. Select it again in XX!.");
+  const song={...data,id:row.id,row:row.row,kind:row.kind,displayTitle:clean(siteTitle(data))};
+  if(!getAvailableCharts(song).length)throw new Error("No available charts on XX! for this song.");
+  return song;
+}
+async function resolveChoice(options,allowExternal=false){
+  const choice=await chooseSong(options.song);
+  if(choice.external&&allowExternal)return choice;
+  if(!choice.song)throw new Error("Song not found in XX!. Select a song from autocomplete.");
+  const song=choice.fresh?choice.song:await songDetail(choice.song);
+  const requested=clean(options.difficulty||choice.difficulty).toUpperCase();
+  const chart=requested?getChart(song,requested):getDefaultChart(song);
+  if(!chart)throw new Error("This difficulty is unavailable for the selected song on XX!.");
+  return {song,chart};
 }
 
 // ---------- GENERAL HELPERS ----------
@@ -1018,16 +1094,12 @@ function clean(value){
 
 function validValue(value){
   const v=clean(value);
-  return v!==""&&v!=="-"&&v.toLowerCase()!=="n/a";
+  return !/^(?:-|n\/?a|null|undefined|#(?:N\/A|REF!|VALUE!|ERROR!|DIV\/0!))?$/i.test(v);
 }
 
 function numberValue(value,fallback=0){
   const n=Number(String(value??"").replace(/,/g,"").trim());
   return Number.isFinite(n)?n:fallback;
-}
-
-function displayNumber(value){
-  return String(numberValue(value,0));
 }
 
 function discordTimestamp(value){
@@ -1066,91 +1138,194 @@ function formatLength(value){
   ).padStart(2,"0")}`;
 }
 
-function getSongId(song){
-  return clean(song.id);
+function truncate(value,max){
+  if(max<=0)return "";
+  const text=clean(value);
+  return text.length<=max?text:text.slice(0,Math.max(0,max-1)).replace(/[\uD800-\uDBFF]$/,"")+"…";
 }
-
-function findSong(songs,value){
-  const q=clean(value).toLowerCase();
-
-  return songs.find(s=>clean(s.id)===q)||
-    songs.find(s=>clean(s.displayTitle).toLowerCase()===q)||
-    songs.find(s=>clean(s.displayTitle).toLowerCase().includes(q));
-}
-
-// Same tier offsets as XX_MULTIPLAYER judgmentConstant.
-function customRating(song,p){
-  const level=numberValue(song[p+"PlayLevel"]);
-  if(!(level>0))return null;
-  if(!["hr","ex","ms","ap"].includes(p))return level;
-  const plus=/^(true|1)$/i.test(clean(song[p+"IsPlus"]));
-  const raw=clean(song[p+"Judgment_en"]||song[p+"Judgement_en"]).replace(/\*/g,"").trim().toLowerCase();
-  const tier=({appro:"appropriate",low:"lower",lp:"last place"})[raw]||raw;
-  const i=["top+","top","high","unclear","appropriate","lower","last place","lowest-"].indexOf(tier);
-  const offsets=p==="ms"||p==="ap"
-    ?(plus?[2,1.3,.9,.7,.5,.1,-.3,-1]:[1.5,.8,.4,.2,0,-.4,-.8,-1.5])
-    :[1.5,.8,.5,.4,.2,-.1,-.4,-1];
-  return Math.round((level+(offsets[i]??(plus ? 0.5 : 0)))*10)/10;
-}
-
 function getAvailableCharts(song){
-  return DIFFICULTIES
-    .filter(d=>numberValue(song[PREFIXES[d]+"TotalNoteCount"])>0)
-    .map(d=>{
-      const p=PREFIXES[d];
-
-      return {
-        difficulty:d,
-        prefix:p,
-        level:song[p+"PlayLevel"],
-        constant:customRating(song,p),
-        nc:numberValue(song[p+"TotalNoteCount"]),
-        lvlId:song[p+"LvlId"],
-        link:song[p+"LevelLink"]
-      };
-    });
+  return modes.flatMap(d=>{
+    const p=PREFIXES[d];
+    if(!visibleChart(song,p))return [];
+    const level=Number(song[p+"PlayLevel"]),plus=yes(song[p+"IsPlus"]);
+    const ranked=Number(clean(song[p+"Ranked"]).replace(",","."));
+    return [{difficulty:d,prefix:p,level,plus,
+      constant:ranked>0?ranked:level+(plus?0.5:0),
+      nc:numberValue(song[p+"TotalNoteCount"])||numberValue(clean(song[p+"Description"]).match(/combo\s*[•:]?\s*(\d+)/i)?.[1]),
+      link:safeLink(song[p+"LevelLinkSbuga"])||safeLink(song[p+"LevelLink"]),
+      charter:getCharterValue(song[p+"Charters"])}];
+  });
 }
-
 function getDefaultChart(song){
-  const available=getAvailableCharts(song);
-
-  return available.find(c=>c.difficulty==="MASTER")||
-    available[0]||
-    null;
+  const charts=getAvailableCharts(song);
+  return charts.find(c=>c.difficulty==="MASTER")||charts[0];
 }
-
 function getChart(song,difficulty){
-  return getAvailableCharts(song).find(
-    c=>c.difficulty===difficulty
-  );
+  return getAvailableCharts(song).find(c=>c.difficulty===difficulty||c.prefix===difficulty.toLowerCase());
 }
-
 function getChartTitle(song,chart){
-  return `${clean(song.displayTitle)} • ${chart.difficulty} Lvl.${clean(chart.level)}`;
+  return truncate(song.displayTitle,220)+" • "+labelFor(chart);
+}
+function getJacketUrl(song){
+  return safeLink(song.jacketUrl)||songAPI(song)+"&cover=1";
+}
+function link(label,value){
+  const href=safeLink(value);
+  return href?"["+label+"]("+href.replace(/\(/g,"%28").replace(/\)/g,"%29")+")":"";
+}
+function addLine(lines,name,value,max=210){
+  if(validValue(value))lines.push("**"+name+"** • "+truncate(value,max));
+}
+function releaseDates(song){
+  return regions.flatMap(r=>{
+    const value=[song["game_"+r],song["publishedAt_"+r],song["releasedAt_"+r]].find(validValue);
+    if(!value)return [];
+    return [r.toUpperCase()+" "+(/^\d{4}-\d{2}-\d{2}$/.test(value)?value:discordTimestamp(value))];
+  });
+}
+function songEmbed(song,title,color){
+  return {title:truncate(title,256),url:songPage(song),color,
+    footer:{text:sources[song.kind]+" • "+song.id},thumbnail:{url:getJacketUrl(song)}};
+}
+function difficultyMenu(song,action){
+  const entries=getAvailableCharts(song).map(c=>({
+    label:labelFor(c),value:c.difficulty,
+    ...(c.nc?{description:c.nc+" notes"}:{})
+  }));
+  const custom_id="xx-"+action+":"+selectionKey(song);
+  if(!entries.length||custom_id.length>100)return [];
+  return [{type:1,components:[{type:3,custom_id,placeholder:action==="preview"?"Open chart preview":"View a difficulty",options:entries}]}];
+}
+function chartLinks(song,c,preview=""){
+  const links=[link("Open in XX!",songPage(song,c)),link("Full image",preview)];
+  const p=c.prefix;
+  if(song.kind==="official"){
+    links.push(link("Sbuga",song[p+"LevelLinkSbuga"]),link("Sekai.best",song[p+"LevelLink"]));
+  }else links.push(link("Play",c.link));
+  if(c.link)links.push(link("Download chart",chartAPI(song,c)+"&downloadChart=1"));
+  return links.filter(Boolean).join("  |  ");
+}
+function displayRating(chart){
+  const base=chart.constant;
+  return chart.prefix==="ap"?(base*Math.pow(1+((39-base)/13)**2,1/13.06)).toFixed(2):base.toFixed(1);
+}
+function chartServers(song,charts){
+  const servers=new Set();
+  for(const c of charts){
+    for(const key of ["LevelLink","LevelLinkSbuga"]){
+      const link=safeLink(song[c.prefix+key]);
+      if(!link)continue;
+      const host=new URL(link).hostname;
+      const names={"untitledcharts.com":"Untitled Charts","coconut.sonolus.com":"NextSekai",
+        "cc.milkbun.org":"Chart Cyanvas","ptlv.sevenc7c.com":"PotatoLeaves",
+        "sonolus.sbuga.com":"Sbuga","sonolus.sekai.best":"Sekai.best","sonolus.holodori.best":"Hololive"};
+      servers.add(names[host]||host);
+    }
+  }
+  return [...servers].join(" · ");
+}
+function chartSummary(song,c){
+  const val=k=>song[c.prefix+k];
+  const tier=clean(val("Judgment_en")||val("Judgment")).replace(/\*+$/,"");
+  const parts=[link(labelFor(c),c.link)||labelFor(c)];
+  if(c.nc)parts.push(c.nc+" notes");
+  if(validValue(tier)&&tier!=="None")parts.push(truncate(tier,45));
+  if(val("Ranked"))parts.push("XX! "+displayRating(c));
+  return parts.join(" · ");
+}
+function description(lines,tail=""){
+  // Preserve the main links even if a chart has very long notes or history.
+  const text=lines.filter(Boolean).join("\n");
+  if(!tail)return truncate(text,4096);
+  if(tail.length>=4094)return truncate(tail,4096);
+  return truncate(text,4094-tail.length)+"\n\n"+tail;
+}
+async function handleSongInfo(options){
+  const {song}=await resolveChoice(options);
+  const charts=getAvailableCharts(song);
+  const embed=songEmbed(song,song.displayTitle,SONG_INFO_COLOR);
+  const lines=[];
+  addLine(lines,"Artist",song.displayCreatorArtist);
+  addLine(lines,"Unit",song.characterGroupNames||song.unit);
+  addLine(lines,"Vocals",song.characterNames||song.singerDisplayName||song.vocalists);
+  addLine(lines,"Charters",[...new Set(charts.map(c=>c.charter).filter(validValue))].join(" · "));
+  addLine(lines,"Servers",chartServers(song,charts));
+  const time=[validValue(song.bpm)?song.bpm+" BPM":"",validValue(song.gameLength)?formatLength(song.gameLength):"",validValue(song.fullLength)?"Full "+formatLength(song.fullLength):""].filter(Boolean);
+  if(time.length)lines.push(time.join(" · "));
+  const dates=releaseDates(song);
+  addLine(lines,"Release",dates.join(" · ")||discordTimestamp(song.releasedAt||song.publishedAt));
+  for(const [label,key] of [["Composer","displayComposer"],["Arranger","displayArranger"],["Lyricist","displayLyricist"],["Type","type"],["Collaboration","musicCollaboration"],["Exclusive to","exclusivity"]]){
+    addLine(lines,label,song[key]);
+  }
+  const names=new Set([song.displayTitle]);
+  for(const [label,k] of [["Japanese","title_jp"],["Romaji","romanizedTitle"],["English","title_en"],["Translated","translatedTitle"],["Korean","title_kr"],["Chinese","title_cn"],["Traditional Chinese","title_tc"]]){
+    if(validValue(song[k])&&!names.has(song[k])){addLine(lines,label,song[k],110);names.add(song[k])}
+  }
+  const links=[link("Open in XX!",songPage(song)),link("MV",song.mvUrl||song.mv),link("Sekai Viewer",song.sekaiViewerUrl),link("Fandom",song.fandomUrl),link("Hololive",song.pageUrl)].filter(Boolean);
+  const chartList=charts.map(c=>chartSummary(song,c)).join("\n");
+  addLine(lines,"About",song.intro,430);
+  addLine(lines,"Trivia",song.trivia,280);
+  embed.description=description(lines,chartList+"\n\n"+links.join("  |  "));
+  return {embeds:[embed],components:[...difficultyMenu(song,"chart"),...difficultyMenu(song,"preview")]};
 }
 
-function getChartMetadata(song,chart){
-  const p=chart.prefix;
-
-  return {
-    constant:customRating(song,p),
-    judgment:song[p+"Judgment_en"]||song[p+"Judgement_en"],
-    elements:song[p+"Elements_en"],
-    history:song[p+"History_en"],
-    noteCount:song[p+"TotalNoteCount"],
-    likes:song[p+"Likes"],
-    comments:song[p+"Comments"],
-    privacy:song[p+"Privacy"],
-    staffPick:song[p+"StaffPick"],
-    description:song[p+"Description"],
-    publishedAt:song[p+"PublishedAt"],
-    levelLink:song[p+"LevelLink"],
-    chartData:song[p+"ChartData"],
-    lvlId:song[p+"LvlId"]
-  };
+function chartStats(song,c){
+  const p=c.prefix,read=k=>song[p+k],lines=[];
+  const tier=clean(read("Judgment_en")||read("Judgment")).replace(/\*+$/,"");
+  addLine(lines,"Artist",song.displayCreatorArtist);
+  addLine(lines,"Charter",c.charter);
+  addLine(lines,"Servers",chartServers(song,[c]));
+  const length=[validValue(song.bpm)?song.bpm+" BPM":"",validValue(song.gameLength)?formatLength(song.gameLength):"",c.nc?c.nc+" notes":""].filter(Boolean);
+  if(length.length)lines.push(length.join(" · "));
+  if(tier!=="None")addLine(lines,"Tier",tier);
+  if(read("Ranked"))addLine(lines,"XX!",displayRating(c));
+  if(song.kind==="official"&&Number(clean(read("Constant")).replace(",","."))>0)addLine(lines,"39S",read("Constant"));
+  if(song.kind==="custom"){
+    if(validValue(read("RankedEligible")))addLine(lines,"Ranked",yes(read("RankedEligible"))?"On":"Off");
+    addLine(lines,"Visibility",read("Privacy"));
+    if(yes(read("StaffPick")))lines.push("★ Staff Pick");
+    addLine(lines,"Likes",read("Likes"));
+    addLine(lines,"Comments",read("Comments"));
+  }
+  addLine(lines,"Published",discordTimestamp(read("PublishedAt")));
+  addLine(lines,"Comments",read("Comments_en")||(song.kind!=="custom"?read("Comments"):""),300);
+  addLine(lines,"Elements",read("Elements_en")||read("Elements"),480);
+  addLine(lines,"History",read("History_en")||read("History"),390);
+  addLine(lines,"Patterns",read("PatternNotes_en")||read("PatternNotes"),300);
+  try{
+    const metrics=JSON.parse(read("Measurements")||"{}");
+    const breakdown=[["Taps","tap"],["Flicks","flick"],["Traces","trace"],["Holds","holdStart"],["Ends","holdEnd"],["Ticks","holdTick"],["Hidden","hiddenTick"]]
+      .filter(([,k])=>Number.isFinite(metrics[k])).map(([text,k])=>text+" "+metrics[k]);
+    if(breakdown.length)lines.push(breakdown.join(" · "));
+    if(metrics.feverSeconds>0)addLine(lines,"Fever",metrics.feverSeconds+" s");
+  }catch{}
+  addLine(lines,"Description",read("Description"),540);
+  return lines;
+}
+async function handleChartInfo(options){
+  const {song,chart}=await resolveChoice(options);
+  const embed=songEmbed(song,getChartTitle(song,chart),COLORS[chart.difficulty]);
+  embed.url=songPage(song,chart);
+  embed.description=description(chartStats(song,chart),chartLinks(song,chart));
+  const controls=difficultyMenu(song,"chart");
+  controls.unshift({type:1,components:[{type:2,style:1,label:"Preview "+chart.difficulty,
+    custom_id:"xx-preview:"+selectionKey(song)+":"+chart.prefix}]});
+  return {embeds:[embed],components:controls};
 }
 
-// ---------- CHARTERS ----------
+// Keep previously posted custom chart download links working where a public
+// XX! level still matches. New embeds point at the website download endpoint.
+async function downloadChart(lvlId){
+  if(!validValue(lvlId))return new Response(null,{status:400});
+  const rows=await getSongs(9000,"custom");
+  for(const row of rows)for(const d of modes){
+    const p=PREFIXES[d],input=row[p+"LevelLink"];
+    if(!input||![row[p+"LvlId"],input.split("/").pop(),extractLevelId(input)?.slice(5)].some(v=>v&&v===lvlId))continue;
+    const song=await songDetail(row),chart=getChart(song,d);
+    if(chart&&levelKey(chart.link)===levelKey(input))return Response.redirect(chartAPI(song,chart)+"&downloadChart=1",302);
+  }
+  return new Response("This chart is unavailable. Use /chart_info for an updated link.",{status:404});
+}
 
 function getCharterValue(value){
   if(!validValue(value)){
@@ -1179,357 +1354,11 @@ function getCharterValue(value){
   return "";
 }
 
-function getCharter(song,rows){
-  if(validValue(song.charters)){
-    return getCharterValue(song.charters);
-  }
-
-  return [...new Set(
-    (rows||[])
-      .map(row=>getCharterValue(row.charter))
-      .filter(validValue)
-  )].join(", ");
-}
-
-function getChartCustomRows(song,chart,customRows){
-  const chartId=clean(chart?.lvlId);
-
-  if(!validValue(chartId)){
-    return getSongCustomRows(song,customRows);
-  }
-
-  return customRows.filter(row=>clean(row.lvlId)===chartId);
-}
-
-function getSongCustomRows(song,customRows){
-  const ids=getAvailableCharts(song)
-    .map(chart=>clean(chart.lvlId))
-    .filter(Boolean);
-
-  return customRows.filter(
-    row=>ids.includes(clean(row.lvlId))
-  );
-}
-
-function getServerAvailabilityText(rows){
-  const servers=[
-    ["unchUrl","UntitledCharts"],
-    ["lvlData","NextSekai"],
-    ["chcyUrl","ChartCyanvas"],
-    ["ptlyUrl","PotatoLeaves"]
-  ];
-
-  return servers
-    .filter(([key])=>rows.some(row=>validValue(row[key])))
-    .map(([,name])=>name)
-    .join(", ");
-}
-
-function getVocalist(rows){
-  return [...new Set(
-    rows.map(row=>clean(row.artist)).filter(validValue)
-  )].join(", ");
-}
-
-function getPrivacyText(metadata){
-  const privacy=validValue(metadata.privacy)
-    ?clean(metadata.privacy)
-    :"Public";
-
-  const pick=
-    String(metadata.staffPick).toLowerCase()==="true"||
-    metadata.staffPick==="1";
-
-  return `${privacy}${pick?" `STAFF PICK`":""}`;
-}
-
-function quoteLink(label,url){
-  return validValue(url)?`[${label}](${url})`:"";
-}
-
 function json(data,status=200){
   return new Response(JSON.stringify(data),{
     status,
     headers:{"Content-Type":"application/json"}
   });
-}
-
-// ---------- SONG INFORMATION ----------
-
-async function handleSongInfo(options){
-  const songs=await getSongs();
-  const song=findSong(songs,options.song);
-
-  if(!song){
-    return {content:"Song not found.",flags:64};
-  }
-
-  const customRows=await getCustomRows();
-  const rows=getSongCustomRows(song,customRows);
-  const lines=[];
-
-  const charter=getCharter(song,rows);
-
-  if(validValue(charter)){
-    lines.push(`**Charter** • ${charter}`);
-  }
-
-  const servers=getServerAvailabilityText(rows);
-
-  if(servers){
-    lines.push(`**Server Availability** • ${servers}`);
-  }
-
-  lines.push(`**ID** • \`${getSongId(song)}\``);
-  lines.push(`**BPM** • \`${validValue(song.bpm)?clean(song.bpm):"-"}\``);
-  lines.push(`**Length** • \`${formatLength(song.gameLength)}\``);
-
-  for(const [label,key] of [
-    ["Composer","displayComposer"],
-    ["Arranger","displayArranger"],
-    ["Lyricist","displayLyricist"]
-  ]){
-    if(validValue(song[key])){
-      lines.push(`**${label}** • ${clean(song[key])}`);
-    }
-  }
-
-  if(validValue(song.releasedAt)){
-    lines.push(`**Released** • ${discordTimestamp(song.releasedAt)}`);
-  }
-
-  if(validValue(song.mv)){
-    lines.push(`**Original Song** • [MV](${clean(song.mv)})`);
-  }
-
-  const charts=getAvailableCharts(song);
-
-  if(charts.length){
-    lines.push("");
-
-    for(const chart of charts){
-      const label=`${chart.difficulty} • Lvl.${clean(chart.level)}`;
-
-      const link=validValue(chart.link)
-        ?`[**${label}**](${clean(chart.link)})`
-        :`**${label}**`;
-
-      lines.push(`${link} (${chart.nc} notes)`);
-    }
-  }
-
-  const jacket=await getJacketUrl(song,customRows);
-
-  const embed={
-    title:clean(song.displayTitle),
-    description:lines.join("\n").slice(0,4096),
-    color:SONG_INFO_COLOR
-  };
-
-  if(jacket){
-    embed.thumbnail={url:jacket};
-  }
-
-  return {embeds:[embed]};
-}
-
-// ---------- CHART INFORMATION ----------
-
-async function handleChartInfo(options){
-  const songs=await getSongs();
-  const song=findSong(songs,options.song);
-
-  if(!song){
-    return {content:"Song not found.",flags:64};
-  }
-
-  const requestedDifficulty=clean(
-    options.difficulty||""
-  ).toUpperCase();
-
-  const chart=requestedDifficulty
-    ?getChart(song,requestedDifficulty)
-    :getDefaultChart(song);
-
-  if(!chart){
-    return {
-      content:requestedDifficulty
-        ?`No ${requestedDifficulty} chart found for this song.`
-        :"No charts available for this song.",
-      flags:64
-    };
-  }
-
-  const difficulty=chart.difficulty;
-  const customRows=await getCustomRows();
-  const rows=getSongCustomRows(song,customRows);
-  const metadata=getChartMetadata(song,chart);
-  const lines=[];
-
-  const charter=getCharter(song,rows);
-
-  if(validValue(charter)){
-    lines.push(`**Charter** • ${charter}`);
-  }
-
-  const servers=getServerAvailabilityText(rows);
-
-  if(servers){
-    lines.push(`**Server Availability** • ${servers}`);
-  }
-
-  lines.push(`**ID** • \`${getSongId(song)}\``);
-  lines.push(`**BPM** • \`${validValue(song.bpm)?clean(song.bpm):"-"}\``);
-  lines.push(`**Length** • \`${formatLength(song.gameLength)}\``);
-  lines.push(`**Difficulty** • ${chart.difficulty} • Lvl.${clean(chart.level)}`);
-
-  const high=["HARD","EXPERT","MASTER","APPEND"]
-    .includes(difficulty);
-
-  if(high&&validValue(metadata.constant)){
-    lines.push(`**Constant** • \`${clean(metadata.constant)}\``);
-  }
-
-  if(high&&validValue(metadata.judgment)){
-    lines.push(`**Judgment** • ${clean(metadata.judgment)}`);
-  }
-
-  if(high&&validValue(metadata.elements)){
-    lines.push(`**Elements** • ${clean(metadata.elements)}`);
-  }
-
-  if(high&&validValue(metadata.history)){
-    lines.push(`**History** • ${clean(metadata.history)}`);
-  }
-
-  lines.push(`**Note Count** • \`${displayNumber(metadata.noteCount)}\``);
-  lines.push("");
-  lines.push(`**Likes** • \`${displayNumber(metadata.likes)}\``);
-  lines.push(`**Comments** • \`${displayNumber(metadata.comments)}\``);
-  lines.push(`**Privacy** • ${getPrivacyText(metadata)}`);
-
-  if(validValue(metadata.description)){
-    lines.push("**Description:**");
-    lines.push(FENCE);
-    lines.push(clean(metadata.description).slice(0,900));
-    lines.push(FENCE);
-  }
-
-  const listen=quoteLink("LISTEN",song.audioLink);
-  const play=quoteLink("PLAY",metadata.levelLink);
-
-  const download=quoteLink(
-    "DOWNLOAD",
-    new URL(
-      "download/"+encodeURIComponent(metadata.lvlId),
-      BASE_URL
-    ).href
-  );
-
-  const links=[play,listen,download].filter(Boolean).join("  |  ");
-
-  if(links){
-    lines.push("",links);
-  }
-
-  const embed={
-    title:getChartTitle(song,chart),
-    description:lines.join("\n").slice(0,4096),
-    color:COLORS[difficulty]||COLORS.MASTER
-  };
-
-  const jacket=await getJacketUrl(song,customRows);
-
-  if(jacket){
-    embed.thumbnail={url:jacket};
-  }
-
-  return {embeds:[embed]};
-}
-
-async function getJacketUrl(song,customRows){
-  const row=customRows.find(r=>clean(r.id)===clean(song.id));
-
-  if(row){
-    const url=row.jacketUrl||row.jacket||"";
-
-    if(validValue(url)){
-      return clean(url);
-    }
-  }
-
-  return validValue(song.jacket)?clean(song.jacket):null;
-}
-
-// ---------- DOWNLOAD ----------
-
-async function downloadChart(lvlId){
-  if(!validValue(lvlId)){
-    return new Response("Missing chart ID",{status:400});
-  }
-
-  const songs=await getSongs();
-
-  let chartData=null;
-  let songTitle="chart";
-  let difficulty="chart";
-
-  for(const song of songs){
-    const chart=getAvailableCharts(song)
-      .find(c=>clean(c.lvlId)===clean(lvlId));
-
-    if(chart){
-      const metadata=getChartMetadata(song,chart);
-
-      chartData=metadata.chartData;
-      songTitle=clean(song.displayTitle)||"chart";
-      difficulty=chart.difficulty.toLowerCase();
-
-      break;
-    }
-  }
-
-  if(!validValue(chartData)){
-    return new Response("Chart data not found",{status:404});
-  }
-
-  const filename=`${safeFilename(songTitle)}-${difficulty}.txt`;
-
-  const headers={
-    "Content-Disposition":`attachment; filename="${filename}"`,
-    "Cache-Control":"no-store"
-  };
-
-  if(/^https?:\/\//i.test(clean(chartData))){
-    const response=await fetch(clean(chartData));
-
-    if(!response.ok){
-      return new Response("Unable to retrieve chart data",{status:502});
-    }
-
-    return new Response(response.body,{
-      status:200,
-      headers:{
-        ...headers,
-        "Content-Type":response.headers.get("Content-Type")||
-          "application/octet-stream"
-      }
-    });
-  }
-
-  return new Response(clean(chartData),{
-    status:200,
-    headers:{
-      ...headers,
-      "Content-Type":"text/plain;charset=utf-8"
-    }
-  });
-}
-
-function safeFilename(value){
-  return clean(value)
-    .replace(/[^a-z0-9_-]+/gi,"_")
-    .slice(0,80)||"chart";
 }
 
 // ---------- SONOLUS URL RESOLUTION ----------
@@ -1539,6 +1368,7 @@ const DEFAULT_CHART_HOSTS=[
   "coconut.sonolus.com",
   "sonolus.sekai.best",
   "sonolus.sbuga.com",
+  "sonolus.holodori.best",
   "cc.milkbun.org",
   "ptlv.sevenc7c.com"
 ];
@@ -1552,9 +1382,7 @@ function extractLevelId(value){
 }
 
 function isChartReference(value){
-  return /^(https?:\/\/|sonolus:\/\/)/i.test(clean(value))||
-    /^UnCh-[0-9a-f]+$/i.test(clean(value))||
-    /^[0-9a-f]{32}$/i.test(clean(value));
+  return /^(https?:\/\/|sonolus:\/\/)/i.test(clean(value).replace(/^<(.+)>$/,"$1"));
 }
 
 function trustedChartUrl(input){
@@ -1583,23 +1411,10 @@ function trustedChartUrl(input){
   return url;
 }
 
-function normalizeChartInput(input){
-  let value=clean(input).replace(/^<(.+)>$/,"$1");
-
-  if(/^UnCh-[0-9a-f]+$/i.test(value)){
-    value="https://untitledcharts.com/levels/"+extractLevelId(value);
-  }else if(/^[0-9a-f]{32}$/i.test(value)){
-    value="https://untitledcharts.com/levels/UnCh-"+value.toLowerCase();
-  }else{
-    value=value.replace(/^sonolus:\/\//i,"https://");
-  }
-
-  return trustedChartUrl(value);
-}
-
 function parseSonolusLevelUrl(input){
-  const url=normalizeChartInput(input);
-
+  if(!isChartReference(input))return null;
+  const url=trustedChartUrl(clean(input).replace(/^<(.+)>$/,"$1").replace(/^sonolus:/i,"https:"));
+  if(url.search||url.hash||!DEFAULT_CHART_HOSTS.includes(url.hostname))return null;
   const match=url.pathname
     .replace(/\/+$/,"")
     .match(/^(.*?)\/(?:sonolus\/)?levels\/([^/]+)$/);
@@ -1610,6 +1425,7 @@ function parseSonolusLevelUrl(input){
 
   const prefix=match[1];
   const levelId=decodeURIComponent(match[2]);
+  if(!/^[a-zA-Z0-9._-]+$/.test(levelId)||levelId==="."||levelId==="..")return null;
 
   const apiUrl=new URL(
     `${prefix}/sonolus/levels/${encodeURIComponent(levelId)}`,
@@ -1685,17 +1501,7 @@ async function fetchTrusted(url){
 async function fetchLevelInfo(input){
   const parsed=parseSonolusLevelUrl(input);
 
-  if(!parsed){
-    const url=normalizeChartInput(input);
-
-    return {
-      title:"Chart",
-      chartUrl:url.href,
-      jacketUrl:null,
-      rating:null,
-      charter:""
-    };
-  }
+  if(!parsed)throw new Error("Provide a public level URL from a supported chart server.");
 
   const {apiUrl,dataBase}=parsed;
 
@@ -1710,6 +1516,11 @@ async function fetchLevelInfo(input){
   const payload=await response.json();
 
   const item=payload.item??payload.level??payload;
+  if(!await publicLevel(payload,item,apiUrl)){
+    throw new Error("Only verified public level URLs can be rendered.");
+  }
+  const difficulty=modes.find(name=>name===clean(item.difficulty).toUpperCase()||
+    (Array.isArray(item.tags)&&item.tags.some(t=>clean(t?.title).replace(/^#/,"").toUpperCase()===name)));
 
   const chartUrl=resolveResource(
     item.data??item.chartData??item.chart_url,
@@ -1738,163 +1549,113 @@ async function fetchLevelInfo(input){
     chartUrl,
     jacketUrl,
     rating:validValue(item.rating)?item.rating:null,
+    difficulty,
     charter:getLevelCharter(item)
   };
 }
 
 // ---------- CHART PREVIEW ----------
 
-async function runChartPreview(interaction,options){
-  const hook=`https://discord.com/api/v10/webhooks/${APP_ID}/${interaction.token}/messages/@original`;
-
-  const fail=message=>fetch(hook,{
-    method:"PATCH",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({
-      content:String(message).slice(0,1900),
-      embeds:[],
-      allowed_mentions:{parse:[]}
-    })
-  });
-
-  try{
-    if(!globalThis.RENDER_URL){
-      return await fail("Missing RENDER_URL in Cloudflare.");
-    }
-
-    if(!globalThis.RENDER_SECRET){
-      return await fail("Missing RENDER_SECRET in Cloudflare.");
-    }
-
-    let title;
-    let chartUrl;
-    let jacket;
-    let difficulty=null;
-    let level=null;
-    let charter="";
-
-    const songInput=clean(options.song||"")
-      .replace(/^<(.+)>$/,"$1");
-
-    const requested=clean(options.difficulty||"").toUpperCase();
-
-    if(isChartReference(songInput)){
-      const info=await fetchLevelInfo(songInput);
-
-      title=info.title;
-      chartUrl=info.chartUrl;
-      jacket=info.jacketUrl;
-      level=info.rating;
-      charter=info.charter;
-
-      if(DIFFICULTIES.includes(requested)){
-        difficulty=requested;
-      }
-
-    }else{
-      const songs=await getSongs();
-      const song=findSong(songs,options.song);
-
-      if(!song){
-        return await fail("Song not found.");
-      }
-
-      const chart=requested
-        ?getChart(song,requested)
-        :getDefaultChart(song);
-
-      if(!chart){
-        return await fail(
-          requested
-            ?`No ${requested} chart found for this song.`
-            :"No charts available for this song."
-        );
-      }
-
-      const metadata=getChartMetadata(song,chart);
-
-      chartUrl=clean(metadata.chartData);
-
-      if(!/^https?:\/\//i.test(chartUrl)){
-        return await fail(
-          "This chart has no downloadable chart data link."
-        );
-      }
-
-      const customRows=await getCustomRows();
-
-      jacket=await getJacketUrl(song,customRows);
-      title=clean(song.displayTitle);
-      difficulty=chart.difficulty;
-      level=chart.level;
-
-      charter=getCharter(
-        song,
-        getChartCustomRows(song,chart,customRows)
-      );
-    }
-
-    const knownDifficulty=DIFFICULTIES.includes(difficulty);
-
-    const levelLabel=validValue(level)
-      ?` Lvl.${clean(level)}`
-      :"";
-
-    const embedTitle=knownDifficulty
-      ?`${title} • ${difficulty}${levelLabel}`
-      :`${title}${levelLabel?` •${levelLabel}`:""}`;
-
-    const embedColor=knownDifficulty
-      ?COLORS[difficulty]
-      :UNKNOWN_DIFFICULTY_COLOR;
-
-    const embedFooter=validValue(charter)
-      ?clean(charter)
-      :"";
-
-    const response=await fetch(globalThis.RENDER_URL,{
-      method:"POST",
-      headers:{
-        "Content-Type":"application/json",
-        "Authorization":"Bearer "+globalThis.RENDER_SECRET
-      },
-      body:JSON.stringify({
-        token:interaction.token,
-        chart_url:chartUrl,
-        title,
-        embed_title:embedTitle,
-        jacket_url:jacket,
-        difficulty:knownDifficulty?difficulty:"",
-        level,
-        embed_color:embedColor,
-        charter:embedFooter,
-        embed_footer:embedFooter
-      }),
-      signal:AbortSignal.timeout(25000)
-    });
-
-    if(!response.ok){
-      const body=await response.text();
-
-      return await fail(
-        response.status===502
-          ?"Renderer Initialisation • https://axxia-metadata.onrender.com/"
-          :"Renderer error "+response.status+": "+body.slice(0,500)
-      );
-    }
-
-  }catch(error){
-    const waking=error&&(
-      error.name==="TimeoutError"||
-      error.name==="AbortError"
-    );
-
-    await fail(
-      waking
-        ?"Renderer is waking up or the chart server is slow. Try again in a minute."
-        :"Error: "+String(error&&error.message||error)
-    );
+function previewImages(song,c){
+  if(song.kind==="custom")return [chartAPI(song,c)+"&preview=1"];
+  const difficulty=c.difficulty.toLowerCase();
+  if(song.kind==="hololive"){
+    if(!/^m\d{4,}$/.test(song.id))return [];
+    const stem="chart_"+song.id+"_"+difficulty;
+    return ["https://cdn.holodori.dev/assets/resources/"+stem+".sus/"+stem+"_eng.png",
+      "https://holodori.best/api/chart?music_id="+song.id+"&difficulty="+difficulty];
   }
+  if(!/^\d+$/.test(song.id))return [];
+  const available=regions.filter(r=>validValue(song["game_"+r])||validValue(song["publishedAt_"+r])||validValue(song["releasedAt_"+r]));
+  const folder=String(song.id).padStart(4,"0")+"_01/";
+  const png=r=>"https://sbugaisthemostsbuga.sbuga.com/pjsk_data/"+(r==="tc"?"tw":r)+"/music/music_score/"+folder+difficulty+".png";
+  const declared=safeLink(song[c.prefix+"ChartPng"]);
+  const known=declared&&["storage.sekai.best","sbugaisthemostsbuga.sbuga.com","asset3.pjsekai.moe"].includes(new URL(declared).hostname);
+  return [...new Set([...(available.length?available:["jp"]).map(png),...(known?[declared]:[]),...regions.map(png)])];
+}
+
+async function firstImage(urls){
+  const deadline=Date.now()+10500;
+  for(const url of urls){
+    if(Date.now()>=deadline)break;
+    try{
+      // Some image origins and /api/songs accept GET only. Stop after headers.
+      const res=await fetch(url,{headers:{Accept:"image/png,image/*"},redirect:"error",signal:AbortSignal.timeout(Math.max(1,Math.min(4500,deadline-Date.now())))});
+      const image=res.ok&&/^image\/(png|webp|jpeg)(;|$)/i.test(res.headers.get("content-type")||"");
+      await res.body?.cancel().catch(()=>{});
+      if(image)return url;
+    }catch{}
+  }
+  return "";
+}
+
+async function handleChartPreview(interaction,options){
+  const {song,chart,external}=await resolveChoice(options,true);
+  if(external)return generatePublicPreview(interaction,external,options.difficulty);
+  const image=await firstImage(previewImages(song,chart));
+  const embed=songEmbed(song,getChartTitle(song,chart),COLORS[chart.difficulty]);
+  embed.url=songPage(song,chart);
+  const lines=[];
+  if(chart.charter)addLine(lines,"Charter",chart.charter);
+  if(chart.nc)lines.push(chart.nc+" notes");
+  if(image)embed.image={url:image};
+  else lines.push(song.kind==="custom"?"This preview is not cached on XX! yet. Try again after the next preview refresh.":"This chart image is currently unavailable. Open the song on XX! to view it.");
+  embed.description=description(lines,chartLinks(song,chart,image));
+  return {embeds:[embed],components:difficultyMenu(song,"preview")};
+}
+
+// A raw data link or ID alone cannot establish that the level is public.
+// Follow the same UnCh convention as custom.py (public charts omit the lock tag).
+async function publicLevel(payload,item,apiUrl){
+  if(!item||typeof item!=="object")return false;
+  const url=new URL(apiUrl);
+  if(item.name&&item.name!==decodeURIComponent(url.pathname.split("/").pop()))return false;
+  let declared=false;
+  for(const object of [payload,item]){
+    if(yes(object.private)||yes(object.unlisted)||yes(object.isPrivate)||yes(object.isUnlisted)||
+       yes(object.hidden)||yes(object.isHidden)||[object.isPublic,object.public].some(v=>/^(false|0)$/i.test(clean(v))))return false;
+    if(yes(object.isPublic)||yes(object.public))declared=true;
+    for(const k of ["privacy","visibility","status"]){
+      const value=clean(object[k]).toLowerCase();
+      if(!value)continue;
+      if(!["public","published","active"].includes(value))return false;
+      declared ||= value==="public"||value==="published";
+    }
+    for(const tag of Array.isArray(object.tags)?object.tags:[]){
+      const text=clean(tag?.title??tag).replace(/^#/,"");
+      if(/^(private|unlisted|hidden|draft|restricted)$/i.test(text))return false;
+      if(["lock","unlock"].includes(tag?.icon)&&!/^public$/i.test(text))return false;
+      if(/^public$/i.test(text))declared=true;
+    }
+  }
+  if(declared)return true;
+  if(url.hostname==="untitledcharts.com"&&payload.item&&Array.isArray(item.tags))return true;
+  // Some Sonolus servers have no visibility field. Require an exact match
+  // in the unauthenticated public search, never just a successful direct GET.
+  if(!item.name||!item.title)return false;
+  const list=new URL("list",url);
+  list.searchParams.set("keywords",item.title);
+  const response=await fetchTrusted(list.href);
+  if(!response.ok)return false;
+  const {items}=await response.json();
+  return Array.isArray(items)&&items.some(entry=>entry?.name===item.name);
+}
+async function generatePublicPreview(interaction,url,requested){
+  const info=await fetchLevelInfo(url);
+  if(!globalThis.RENDER_URL||!globalThis.RENDER_SECRET)throw new Error("Public URL rendering is not configured.");
+  const name=clean(requested||info.difficulty).toUpperCase();
+  const difficulty=DIFFICULTIES.includes(name)?name:"";
+  const label=[info.title,difficulty,validValue(info.rating)?"Lv."+info.rating:""].filter(Boolean).join(" • ");
+  const response=await fetch(globalThis.RENDER_URL,{
+    method:"POST",redirect:"error",signal:AbortSignal.timeout(25000),
+    headers:{"Content-Type":"application/json","Authorization":"Bearer "+globalThis.RENDER_SECRET},
+    body:JSON.stringify({token:interaction.token,chart_url:info.chartUrl,title:info.title,
+      embed_title:truncate(label,256),jacket_url:info.jacketUrl,difficulty,level:info.rating,
+      embed_color:COLORS[difficulty]||UNKNOWN_DIFFICULTY_COLOR,charter:info.charter,embed_footer:info.charter})
+  });
+  if(!response.ok)throw new Error("The public chart renderer is unavailable. Try again shortly.");
+  // The renderer edits the deferred response once the PNG is ready.
+  return null;
 }
 
 // ---------- CO-OP ROOM MANAGEMENT ----------
@@ -2172,7 +1933,7 @@ async function handlePerformancePoints(options){
   let nc=0;
   let title="Custom Chart";
   let jacket=null;
-  let customRows=[];
+
 
   if(customMode){
     rating=numberValue(options.constant,0);
@@ -2186,48 +1947,13 @@ async function handlePerformancePoints(options){
     }
 
   }else{
-    const songs=await getSongs();
-
-    song=findSong(songs,options.song);
-
-    if(!song){
-      return {content:"Song not found.",flags:64};
-    }
-
-    const available=getAvailableCharts(song);
-
-    if(!available.length){
-      return {
-        content:"No charts available for this song.",
-        flags:64
-      };
-    }
-
-    chart=!options.difficulty
-      ?(
-        available.find(c=>c.difficulty==="MASTER")||
-        available[0]
-      )
-      :available.find(c=>c.difficulty===difficulty);
-
-    if(!chart){
-      return {
-        content:`No ${difficulty} chart found for this song.`,
-        flags:64
-      };
-    }
-
+    ({song,chart}=await resolveChoice(options));
     difficulty=chart.difficulty;
-    rating=numberValue(
-      chart.constant,
-      numberValue(chart.level,0)
-    );
-
+    rating=chart.constant;
     nc=chart.nc;
+    if(!Number.isSafeInteger(nc)||nc<=0)return {content:"XX! has no verified note count for this chart yet.",flags:64};
     title=getChartTitle(song,chart);
-
-    customRows=await getCustomRows();
-    jacket=await getJacketUrl(song,customRows);
+    jacket=getJacketUrl(song);
   }
 
   if(!DIFFICULTIES.includes(difficulty)){
@@ -2279,26 +2005,16 @@ async function handlePerformancePoints(options){
     };
   }
 
-    const perfect=nc-great-good-bad-miss;
-  const constantSource=customMode?"custom":"rating";
-  const appendMultiplier=
-    difficulty==="APPEND"&&constantSource!=="39s"
-      ?1+Math.pow((39-rating)/13,2)
-      :1;
-  const speedMultiplier=Math.exp(1.69852*(Math.pow(speed,1.77)-1));
-  const chartRating=rating*Math.pow(Math.max(0,speedMultiplier*appendMultiplier),1/13.06);
-  const chartWeight=2.3335e-17*Math.pow(chartRating,13.06);
-  const arc=calculateArc(chartRating,perfect,great,good,bad,miss,nc);
-  const aim=calculateAim(combo,nc);
-  const skill=calculateSkill(chartRating,great,combo,miss,nc);
-  const pp=chartWeight*arc*aim*aim*skill;
+  const perfect=nc-great-good-bad-miss;
+  const resultData=await performanceResult({rating,noteCount:nc,difficulty,speed,perfect,great,good,bad,miss,combo});
+  const {pp,arc,aim,skill,chartRating,chartWeight}=resultData;
   const ranked=3*perfect+2*great+good;
 
   const result=perfect===nc
     ?"ALL PERFECT"
-    :good===0&&bad===0&&miss===0
+    :good===0&&bad===0&&miss===0&&combo===nc
       ?"FULL COMBO"
-      :miss>13
+      :bad+miss>13
         ?"FAILED"
         :"SHOW CLEAR";
 
@@ -2337,14 +2053,35 @@ async function handlePerformancePoints(options){
     color:COLORS[difficulty]||COLORS.MASTER
   };
 
-  if(jacket){
-    embed.thumbnail={url:jacket};
-  }
-
+  if(jacket)embed.thumbnail={url:jacket};
+  if(song){embed.url=songPage(song,chart);embed.footer={text:sources[song.kind]+" • "+song.id}}
   return {embeds:[embed]};
 }
 
-// ---------- PERFORMANCE CALCULATIONS ----------
+// ---------- PERFORMANCE CALCULATIONS
+
+async function performanceResult(input){
+  const {rating,noteCount:nc,difficulty,speed,perfect,great,good,bad,miss,combo}=input;
+  // The website endpoint currently calculates at 1x. Keep the existing
+  // local calculator for other speeds and API outages.
+  if(speed===1){
+    try{
+      const data=await siteJSON(RANKING_URL+"/api/pp/calculate",5000,{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({...input,bad:0,miss:bad+miss})
+      });
+      if(["pp","arc","aim","skill","chartRating","chartWeight"].every(k=>Number.isFinite(data?.[k])))return data;
+    }catch{}
+  }
+  const appendMultiplier=difficulty==="APPEND"?1+Math.pow((39-rating)/13,2):1;
+  const speedMultiplier=Math.exp(1.69852*(Math.pow(speed,1.77)-1));
+  const chartRating=rating*Math.pow(Math.max(0,speedMultiplier*appendMultiplier),1/13.06);
+  const chartWeight=2.3335e-17*Math.pow(chartRating,13.06);
+  const arc=calculateArc(chartRating,perfect,great,good,bad,miss,nc);
+  const aim=calculateAim(combo,nc);
+  const skill=calculateSkill(chartRating,great,combo,bad+miss,nc);
+  return {pp:chartWeight*arc*aim*aim*skill,chartWeight,chartRating,arc,aim,skill};
+}
 
 function calculateArc(rating,perfect,great,good,bad,miss,nc){
   if(!nc||rating<=0)return 0;
