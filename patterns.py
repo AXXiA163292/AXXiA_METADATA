@@ -23,6 +23,7 @@ SERVICE_ACCOUNT = os.path.join(SCRIPT_DIR, "service_account.json")
 BATCH_SIZE = 40
 
 DIFFICULTIES = {
+    "NOR": "normal", "NORMAL": "normal", "EASY": "easy",
     "HARD": "hard",
     "EX": "expert",
     "EXPERT": "expert",
@@ -33,12 +34,13 @@ DIFFICULTIES = {
     "APP": "append",
 }
 
-DIFFICULTY_ORDER = ["append", "master", "expert", "hard"]
+DIFFICULTY_ORDER = ["append", "master", "expert", "hard", "normal", "easy"]
 
 DIFFICULTY_LABELS = {
     "append": "APPEND",
     "master": "MASTER",
     "expert": "EXPERT",
+    "normal": "NORMAL", "easy": "EASY",
     "hard": "HARD",
 }
 
@@ -46,6 +48,7 @@ DIFFICULTY_PREFIXES = {
     "append": "ap",
     "master": "ms",
     "expert": "ex",
+    "normal": "nm", "easy": "ez",
     "hard": "hr",
 }
 
@@ -69,64 +72,66 @@ def get_image_url(img):
 
 
 def extract_difficulty_table(container):
-    results = {
-        difficulty: []
-        for difficulty in DIFFICULTY_ORDER
-    }
-
-    table = container.select_one(".ie5 table.style_table")
-
-    if not table:
-        return results
-
-    current_difficulty = None
-    seen = {
-        difficulty: set()
-        for difficulty in DIFFICULTY_ORDER
-    }
-
-    for row in table.find_all("tr"):
-        cells = row.find_all("td", recursive=False)
-
-        if not cells:
+    results = {difficulty: [] for difficulty in DIFFICULTY_ORDER}
+    for table in container.select("table.style_table"):
+        if table.find_parent("td", class_="rgncss") is not container:
             continue
-
-        first_text = clean_text(cells[0]).upper()
-
-        if first_text in DIFFICULTIES:
-            current_difficulty = DIFFICULTIES[first_text]
-
-        if not current_difficulty:
-            continue
-
-        description_cell = cells[-1]
-        description = clean_text(description_cell)
-
-        if first_text in DIFFICULTIES:
-            image_cells = cells[1:-1]
-        else:
-            image_cells = cells[:-1]
-
-        images = []
-
-        for cell in image_cells:
-            images.extend(cell.find_all("img"))
-
-        images.extend(description_cell.find_all("img"))
-
-        for img in images:
-            url = get_image_url(img)
-
-            if not url or url in seen[current_difficulty]:
+        difficulty = None
+        remaining = 0
+        for row in table.find_all("tr"):
+            if row.find_parent("table") is not table:
+                continue
+            cells = row.find_all("td", recursive=False)
+            if not cells:
+                continue
+            label = clean_text(cells[0]).upper()
+            if label in DIFFICULTIES:
+                difficulty = DIFFICULTIES[label]
+                cells = cells[1:]
+            if not difficulty or not cells:
                 continue
 
-            seen[current_difficulty].add(url)
-
-            results[current_difficulty].append({
-                "url": url,
-                "description": description,
-            })
-
+            # The explanation may span several images, even across difficulties.
+            if remaining == 0:
+                caption = cells.pop() if len(cells) > 1 else None
+                description = ""
+                extras = []
+                if caption is not None:
+                    remaining = int(caption.get("rowspan", 1))
+                    for br in caption.find_all("br"):
+                        br.replace_with(" ␤ ")
+                    description = clean_text(caption).replace(" ␤ ", "\n")
+                    extras = [get_image_url(im) for im in caption.find_all("img")]
+                groups = {}
+            remaining = max(0, remaining - 1)
+            entries = results[difficulty]
+            group = groups.setdefault(difficulty, len(entries))
+            urls = [get_image_url(im) for cell in cells for im in cell.find_all("img")]
+            # Keep chart images before reference images in every group.
+            existing = {e["url"] for e in entries[group:]}
+            for reference, images in [(False, urls), (True, extras)]:
+                for url in images:
+                    if not url or url in existing:
+                        continue
+                    existing.add(url)
+                    pos = len(entries) if reference else next(
+                        (i for i in range(group, len(entries)) if entries[i]["reference"]), len(entries)
+                    )
+                    entries.insert(pos, dict(url=url, description=description,
+                                             group=group, reference=reference))
+            if not existing and description:
+                entries.append(dict(url="", description=description, group=group, reference=False))
+    # Standalone illustrations (e.g. Glory Steady Go!) belong to the song notes.
+    linked = {entry["url"] for entries in results.values() for entry in entries}
+    for img in container.find_all("img"):
+        if img.find_parent("td", class_="rgncss") is not container:
+            continue
+        url = get_image_url(img)
+        if url and url not in linked and "plugin=ref" in url:
+            linked.add(url)
+            for entries in results.values():
+                if entries:
+                    entries.append(dict(url=url, description="", group=len(entries), reference=True))
     return results
 
 
@@ -235,6 +240,7 @@ def build_sheet_data(rows):
                 f"{prefix}PatternDesc",
             ])
 
+    headers.append('PatternGroups')
     output = [headers]
 
     for row in rows:
@@ -261,6 +267,10 @@ def build_sheet_data(rows):
                 else:
                     values.extend(["", ""])
 
+        values.append(json.dumps({
+            DIFFICULTY_PREFIXES[d]: [entry["group"] for entry in row["difficulties"][d]]
+            for d in DIFFICULTY_ORDER if row["difficulties"][d]
+        }, separators=(",", ":")))
         output.append(values)
 
     return output
